@@ -36,6 +36,8 @@ content/
   math-ladder/            Grade 1 → doctoral math skill map (JSON)
 tools/
   validate_content.py     Checks content before it ships
+hybrid-flex/              3D printing: PLA + TPU anchor test coupons
+                          (Bambu P3C) for hybrid flexible toys
 docs/
   ARCHITECTURE.md         How the pieces fit
   ROADMAP.md              What's next
