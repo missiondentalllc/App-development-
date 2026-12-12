@@ -50,6 +50,12 @@
   .card .name { font-weight: 700; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 22px; }
   .card .stat { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .card .stat b { color: var(--text); font-weight: 600; }
+  .card .sg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .card .sg div { display: flex; flex-direction: column; line-height: 1.15; }
+  .card .sg span { font-size: 11px; color: var(--muted); }
+  .card .sg b { font-size: 16px; font-weight: 700; }
+  .card .sg b.lo { color: var(--green); } .card .sg b.hi { color: var(--accent); }
+  .card .bar { margin-right: 44px; }
   .card.court { border-color: #2d5a43; }
   .card.selected { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue) inset; }
   .card.sugout { border-color: var(--red); }
@@ -153,6 +159,7 @@
       <h2>Sitting out <span class="count" id="sitCount">0</span></h2>
       <div id="sitList" class="list"></div>
     </div>
+    <p class="hint">Fair share: 100% = exactly an even share of court time so far. Green = owed time, orange = has played the most.</p>
     <p class="hint">Tap a player on court and a player waiting to swap them by hand. Tap a waiting player when there is an open spot to put them in. Tap ⋯ on a player if they're hurt, want to sit out, or are leaving.</p>
   </section>
 
@@ -552,6 +559,7 @@ function subDue(now) {
 }
 
 // ---------- rendering ----------
+const fairCls = (fp) => (fp == null ? "" : fp < 85 ? "lo" : fp > 115 ? "hi" : "");
 function card(p, sugMap, fair, now) {
   const play = live(p, "playMs", now);
   const pct = fair > 0 ? Math.min(100, (play / fair) * 50) : 0; // half bar = fair share
@@ -559,13 +567,20 @@ function card(p, sugMap, fair, now) {
   const sg = sugMap.get(p.id);
   if (sg) cls.push(sg === "out" ? "sugout" : "sugin");
   if (selected === p.id) cls.push("selected");
-  const second = p.status === "court"
-    ? `in now <b data-live="${p.id}:stintMs">${fmt(live(p, "stintMs", now))}</b>`
-    : `waiting <b data-live="${p.id}:waitMs">${fmt(live(p, "waitMs", now))}</b>`;
+  const cur = p.status === "court"
+    ? `<div><span>In now</span><b data-live="${p.id}:stintMs">${fmt(live(p, "stintMs", now))}</b></div>`
+    : `<div><span>Waiting now</span><b data-live="${p.id}:waitMs">${fmt(live(p, "waitMs", now))}</b></div>`;
+  const fp = fair > 0 ? Math.round((play / fair) * 100) : null;
   return `<div class="${cls.join(" ")}" data-card="${p.id}">
     <div class="name">${esc(p.name)}</div>${sg ? `<span class="tag">${sg === "out" ? "OUT ↓" : "IN ↑"}</span>` : ""}
-    <div class="stat">played <b data-live="${p.id}:playMs">${fmt(play)}</b></div>
-    <div class="stat">${second}</div>
+    <div class="sg">
+      <div><span>Played</span><b data-live="${p.id}:playMs">${fmt(play)}</b></div>
+      ${cur}
+      <div><span>Times in</span><b>${p.ins || 0}</b></div>
+      <div><span>Times out</span><b>${p.outs || 0}</b></div>
+      <div><span>Total waited</span><b data-live="${p.id}:benchMs">${fmt(live(p, "benchMs", now))}</b></div>
+      <div><span>Fair share</span><b data-fair="${p.id}" class="${fairCls(fp)}">${fp == null ? "—" : fp + "%"}</b></div>
+    </div>
     <button class="menu" data-menu="${p.id}" aria-label="Options">⋯</button>
     <div class="bar"><i data-bar="${p.id}" class="${play > fair * 1.15 ? "over" : ""}" style="width:${pct}%"></i></div>
   </div>`;
@@ -660,6 +675,11 @@ function tick() {
   const fair = fairShare(now);
   document.querySelectorAll("[data-live]").forEach((el) => {
     const [id, f] = el.dataset.live.split(":"); const p = byId(id); if (p) el.textContent = fmt(live(p, f, now));
+  });
+  document.querySelectorAll("[data-fair]").forEach((el) => {
+    const p = byId(el.dataset.fair); if (!p) return;
+    const fp = fair > 0 ? Math.round((live(p, "playMs", now) / fair) * 100) : null;
+    el.textContent = fp == null ? "—" : fp + "%"; el.className = fairCls(fp);
   });
   document.querySelectorAll("[data-bar]").forEach((el) => {
     const p = byId(el.dataset.bar); if (!p) return;
