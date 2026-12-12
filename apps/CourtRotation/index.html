@@ -308,7 +308,7 @@
 
     <h2>Roster</h2>
     <div class="row"><button data-act="resetRoster">Load the starting roster</button></div>
-    <p class="hint">Adds any missing players from the season roster (Blue: Bo, Coco, Violet, Grace, Finley, Nora, Wyatt · Gold: Sofia, Charlotte, Kendall, Lana, Peyton, Thea, Julianna), sets their numbers, and puts everyone back on their roster team. Times are kept.</p>
+    <p class="hint">Adds any missing players from the season roster (Blue: Bo, Coco, Violet, Grace, Finley, Nora, Wyatt · Gold: Sofia, Charlotte, Kendall, Lana, Peyton, Thea), sets their numbers, and puts everyone back on their roster team. Times are kept.</p>
 
     <h2>About</h2>
     <p class="hint">Works without internet once loaded. Everything is saved on this phone after every tap (and shared with your group if sharing is on) — reloading or closing the page does not lose anything, and the clock keeps running while the page is closed.</p>
@@ -343,8 +343,9 @@ const DEFAULT_ROSTER = [
   ["Bo", "blue", "8"], ["Coco", "blue", "4"], ["Violet", "blue", "9"], ["Grace", "blue", "6"],
   ["Finley", "blue", "3"], ["Nora", "blue", "7"], ["Wyatt", "blue", "15"],
   ["Sofia", "gold", "14"], ["Charlotte", "gold", "12"], ["Kendall", "gold", "8"], ["Lana", "gold", "1"],
-  ["Peyton", "gold", "1"], ["Thea", "gold", "2"], ["Julianna", "gold", ""],
+  ["Peyton", "gold", "1"], ["Thea", "gold", "2"],
 ];
+const ROSTER_REMOVED = ["julianna"]; // no longer on the team: "Load the starting roster" takes them off
 const ROSTER_ALIASES = { grace: ["gracie"] }; // older name in saved data -> starting-roster name
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1056,6 +1057,10 @@ document.body.addEventListener("click", (e) => {
             if (p.status === "court") { p.status = "bench"; p.outs = (p.outs || 0) + 1; p.waitMs = 0; }
             p.team = team || null;
           }
+        }
+        for (const p of S.players.filter((x) => ROSTER_REMOVED.includes(x.name.toLowerCase()))) {
+          if (p.playMs || p.benchMs || S.scores.some((e) => e.pid === p.id)) { if (p.status === "court") p.outs = (p.outs || 0) + 1; p.status = "away"; }
+          else S.players = S.players.filter((x) => x !== p);
         }
         addLog("Starting roster loaded"); save(); render();
       });

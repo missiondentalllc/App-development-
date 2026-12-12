@@ -1,5 +1,5 @@
 // Court Rotation — offline cache. Bump VERSION when any file changes.
-const VERSION = "court-rotation-v12";
+const VERSION = "court-rotation-v13";
 const FILES = ["./", "index.html", "config.js", "sync.js", "manifest.json", "icon-192.png", "icon-512.png"];
 const FB = "https://www.gstatic.com/firebasejs/13.5.0/";
 const FB_FILES = [FB + "firebase-app.js", FB + "firebase-firestore.js"];
