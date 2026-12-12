@@ -31,7 +31,7 @@
   .clock.paused { color: var(--muted); }
   .clockmeta { font-size: 13px; color: var(--muted); }
   .grow { flex: 1; }
-  main { padding: 12px 14px; max-width: 900px; margin: 0 auto; }
+  main { padding: 6px 12px; max-width: 900px; margin: 0 auto; }
   h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
     margin: 18px 0 8px; display: flex; align-items: center; gap: 8px; }
   h2 .count { background: var(--panel2); color: var(--text); border-radius: 10px; padding: 1px 8px; font-size: 13px; }
@@ -191,6 +191,39 @@
   #sheet .box .pad button.pts { background: var(--green); border-color: var(--green); color: #06210f; }
   #sheet .box .pad button.foul { background: var(--red); border-color: var(--red); color: #fff; }
   .numin { width: 58px; text-align: center; font: inherit; font-size: 16px; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 6px; }
+  /* court grid: the whole team, fixed positions */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tile { position: relative; border-radius: 14px; padding: 6px 7px 6px 9px; border: 2px solid var(--line); background: #15171b;
+    cursor: pointer; user-select: none; min-width: 0; opacity: .72; }
+  .tile.court { opacity: 1; background: var(--panel); }
+  .tile.t-blue.court { border-color: #3d7bff; background: #16233f; } .tile.t-gold.court { border-color: #f2b627; background: #33290f; }
+  .tile.selected { opacity: 1; box-shadow: 0 0 0 3px #fff; border-color: #fff; }
+  .tile.sugout { outline: 3px dashed var(--red); outline-offset: 1px; opacity: 1; }
+  .tile.sugin { outline: 3px dashed var(--green); outline-offset: 1px; opacity: 1; }
+  .tile .l1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .tile .nm { flex: 1; min-width: 0; font-weight: 800; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .jn { margin-right: 0; font-size: 13px; padding: 1px 5px; min-width: 26px; }
+  .st { flex: none; font-size: 12px; font-weight: 900; padding: 3px 7px; border-radius: 7px; letter-spacing: .04em; }
+  .st.in { background: var(--green); color: #06210f; } .st.out { background: #3a3f49; color: #c7ccd4; }
+  .st.hurt { background: var(--red); color: #fff; } .st.fo { background: var(--red); color: #fff; }
+  .tile .l2 { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+  .tile .big { font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; }
+  .tile .pct { font-size: 12px; font-weight: 700; color: var(--muted); } .tile .pct.lo { color: var(--green); } .tile .pct.hi { color: var(--accent); }
+  .tile .btns { margin-left: auto; display: flex; gap: 4px; }
+  .tile .btns button { width: 44px; height: 32px; padding: 0; border-radius: 10px; font-size: 20px; font-weight: 800; }
+  .tile .btns .plus { background: var(--accent); border-color: var(--accent); color: #1a1205; }
+  .tile .btns .menu { background: transparent; color: var(--muted); }
+  .tile .sm { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  .tile .sm b { color: var(--text); }
+  .tile .sm .fout { color: var(--red); font-weight: 800; } .tile .sm .f4 { color: var(--yellow); }
+  .tile .for { font-size: 12px; margin-top: 2px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .for:empty { display: none; }
+  .tile .for .hint { font-size: 12px; }
+  .gridhead { display: flex; justify-content: space-between; align-items: baseline; margin: 2px 2px 4px; font-size: 13px; color: var(--muted); }
+  .gridhead b { color: var(--text); }
+  .clock { font-size: 34px !important; }
+  #teamSeg button { padding: 6px 6px !important; }
+  #teamSeg .sc { font-size: 22px; font-weight: 900; margin-left: 8px; font-variant-numeric: tabular-nums; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -230,7 +263,7 @@
       <p><b>Big number</b> = total time played today. <b>%</b> = share of an even split (100% = even; green = owed time, orange = played the most).</p>
       <p><b>Make subs</b> (bottom bar) does the suggested swaps: red <b>OUT</b> comes off, green <b>IN</b> goes on.</p>
       <p>Tap <b>＋</b> on a player for points (+1, +2, +3) or a foul. The team score is under the clock. At the foul limit (Settings) a player is fouled out and won't be suggested to go in.</p>
-      <p>To swap by hand, tap a player on court, then a player waiting. Tap <b>⋯</b> if a player is hurt, sitting out, leaving, or changing team.</p>
+      <p>Players stay in the same spot (by number). <b>IN</b> = on court, <b>OUT</b> = waiting. To swap by hand, tap one player, then the other — their IN/OUT labels switch and each shows who they went in or out for. Tap <b>⋯</b> if a player is hurt, sitting out, leaving, or changing team.</p>
     </details>
   </section>
 
@@ -567,6 +600,7 @@ function openPad(p) {
       <button class="foul" data-score="foul" data-pid="${p.id}">Foul</button>
     </div>
     <button data-takeback="${p.id}">↩ Take back the last one</button>
+    <button data-menu="${p.id}">⋯ More: hurt, sit out, change team, name or number</button>
     <button data-sheet="cancel">Close</button>`;
   $("sheet").classList.remove("hidden");
 }
@@ -727,6 +761,7 @@ function setPresent(p, here) {
 }
 function tapCard(id) {
   const p = byId(id); if (!p) return;
+  if (p.status === "sitout") return openMenu(p);
   if (selected === id) { selected = null; return render(); }
   const sel = selected && byId(selected);
   if (sel && sel.status !== p.status && sel.status !== "sitout" && p.status !== "sitout" && tk(sel) === tk(p)) {
@@ -795,6 +830,36 @@ function subRow(x) {
     : `<span class="in">↑ ${esc(x.inName)}</span> in <span class="hint">(open spot)</span>`;
   return `<div class="subrow"><div class="t">G${x.game} ${fmt(x.g)}<br>${clockTime(x.t)}</div><div>${x.team ? `<span class="tchip ${x.team}" style="margin:0 6px 0 0">${TEAMS[x.team]}</span>` : ""}${out}</div></div>`;
 }
+function tile(p, sugMap, fair, now) {
+  const play = live(p, "playMs", now);
+  const cls = ["tile", p.status];
+  if (p.team) cls.push("t-" + p.team);
+  const sg = sugMap.get(p.id);
+  if (sg) cls.push(sg === "out" ? "sugout" : "sugin");
+  if (selected === p.id) cls.push("selected");
+  const fp = fair > 0 ? Math.round((play / fair) * 100) : null;
+  const gs = gameStats(p.id), lim = S.settings.foulLimit, fo = lim > 0 && gs.fouls >= lim;
+  const st = p.status === "sitout" ? `<span class="st hurt">${p.reason === "Injured" ? "HURT" : "SIT"}</span>`
+    : fo ? `<span class="st fo">FOULED</span>` : p.status === "court" ? `<span class="st in">IN</span>` : `<span class="st out">OUT</span>`;
+  const nowTxt = p.status === "court" ? `in <b data-live="${p.id}:stintMs">${fmt(live(p, "stintMs", now))}</b>`
+    : p.status === "bench" ? `out <b data-live="${p.id}:waitMs">${fmt(live(p, "waitMs", now))}</b>` : `<b>${esc((p.reason || "sitting out").toLowerCase())}</b>`;
+  const forTxt = p.status === "court" && p.inForName ? `↑ in for <b>${esc(p.inForName)}</b>`
+    : p.status !== "court" && p.outForName ? `↓ out for <b>${esc(p.outForName)}</b>`
+    : sg === "out" ? `<span style="color:var(--red)">suggested: sub out</span>` : sg === "in" ? `<span style="color:var(--green)">suggested: sub in</span>` : "";
+  return `<div class="${cls.join(" ")}" data-card="${p.id}">
+    <div class="l1">${jn(p)}<span class="nm">${esc(p.name)}</span>${st}</div>
+    <div class="l2"><span class="big" data-live="${p.id}:playMs">${fmt(play)}</span><span class="pct" data-fair="${p.id}">${fp == null ? "—" : fp + "%"}</span>
+      <span class="btns"><button class="plus" data-pad="${p.id}" aria-label="Points, fouls and options for ${esc(p.name)}">＋</button></span></div>
+    <div class="sm">${nowTxt} · <b>${p.ins || 0}</b> in <b>${p.outs || 0}</b> out</div>
+    <div class="sm"><b>${gs.pts}</b> pts · <span class="${fo ? "fout" : lim > 0 && gs.fouls >= lim - 1 ? "f4" : ""}"><b>${gs.fouls}</b> ${gs.fouls === 1 ? "foul" : "fouls"}</span> · wait <b data-live="${p.id}:benchMs">${fmt(live(p, "benchMs", now))}</b></div>
+    <div class="for">${forTxt}</div>
+  </div>`;
+}
+// Court order never changes: by jersey number, then name.
+const posOrder = (a, b) => {
+  const na = parseInt(a.num, 10), nb = parseInt(b.num, 10);
+  return (isNaN(na) ? 999 : na) - (isNaN(nb) ? 999 : nb) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+};
 function card(p, sugMap, fair, now) {
   const play = live(p, "playMs", now);
   const pct = fair > 0 ? Math.min(100, (play / fair) * 50) : 0; // half the bar = an even share
@@ -844,17 +909,18 @@ function render() {
   const g = viewTeam;
   const due = S.clock.running ? dueTeams(now) : [];
   $("teamSeg").classList.toggle("hidden", !team || tab !== "court");
-  if (team) $("teamSeg").innerHTML = gs.map((t) => `<button class="${t} ${viewTeam === t ? "on" : ""}" data-view="${t}">${TEAMS[t]}${due.includes(t) ? '<span class="due"></span>' : ""}<small>${court(t).length} on · ${bench(t).length} waiting</small></button>`).join("");
+  if (team) $("teamSeg").innerHTML = gs.map((t) => `<button class="${t} ${viewTeam === t ? "on" : ""}" data-view="${t}">${TEAMS[t]}<span class="sc">${teamScore(t)}</span>${due.includes(t) ? '<span class="due"></span>' : ""}<small>${court(t).length} on · ${bench(t).length} out</small></button>`).join("");
+  $("scoreLine").classList.add("hidden");
   const sug = suggest(now, g), sugMap = new Map();
   for (const x of sug) { if (x.out) sugMap.set(x.out.id, "out"); sugMap.set(x.in.id, "in"); }
   const fair = fairShare(now, g);
   const onC = court(g).sort((a, b) => live(b, "playMs", now) - live(a, "playMs", now));
   const onB = bench(g).sort((a, b) => live(a, "playMs", now) - live(b, "playMs", now));
-  $("courtArea").innerHTML = `
-    <div class="sechead"><h2>On court <span class="count">${onC.length}/${st.courtSize}</span></h2>${g ? `<span class="hint">even share ${fmt(fair)}</span>` : ""}</div>
-    <div class="rows">${onC.length ? onC.map((p) => card(p, sugMap, fair, now)).join("") : `<div class="empty">Nobody on court yet. Tap <b>Make subs</b> below to fill the court.</div>`}</div>
-    <div class="sechead"><h2>Waiting <span class="count">${onB.length}</span></h2></div>
-    <div class="rows">${onB.length ? onB.map((p) => card(p, sugMap, fair, now)).join("") : `<div class="empty">${present().length ? "Nobody waiting." : "Add players on the Players tab."}</div>`}</div>`;
+  const everyone = S.players.filter((p) => (p.status === "court" || p.status === "bench" || p.status === "sitout") && inG(p, g)).sort(posOrder);
+  $("courtArea").innerHTML = everyone.length ? `
+    <div class="gridhead"><span><b>${onC.length}/${st.courtSize}</b> in · <b>${onB.length}</b> out${selected ? ` · <b style="color:#fff">now tap who to swap with</b>` : ""}</span>${g ? `<span>even share ${fmt(fair)}</span>` : ""}</div>
+    <div class="tiles">${everyone.map((p) => tile(p, sugMap, fair, now)).join("")}</div>`
+    : `<div class="empty">${present().length ? "No players here on this team." : "Add players on the Players tab."}</div>`;
   // players here without a team (when teams are in use): quick pick
   const loose = team ? S.players.filter((p) => !p.team && p.status === "bench") : [];
   $("noTeam").classList.toggle("hidden", !loose.length);
@@ -878,7 +944,7 @@ function render() {
   $("subsCount").textContent = teamSubs.length;
   $("subsRecent").innerHTML = teamSubs.slice(-3).reverse().map(subRow).join("");
   const sits = S.players.filter((p) => p.status === "sitout" && (!teamsOn() || tk(p) === viewTeam));
-  $("sitWrap").classList.toggle("hidden", !sits.length);
+  $("sitWrap").classList.toggle("hidden", !sits.length || true); // shown in the court grid
   $("sitCount").textContent = sits.length;
   $("sitList").innerHTML = sits.map((p) => `<div class="li inactive"><span class="nm">${esc(p.name)}${p.team ? `<span class="tchip ${p.team}">${TEAMS[p.team]}</span>` : ""}<span class="chip">${esc(p.reason || "Sitting out")}</span>
       <span class="hint"> · played <span data-live="${p.id}:playMs">${fmt(live(p, "playMs", now))}</span></span></span>
@@ -939,7 +1005,7 @@ function tick() {
   const now = Date.now(), c = S.clock;
   $("clock").textContent = fmt(liveGame(now));
   const meta = [`Game ${c.game}`];
-  if (c.startedAt) meta.push(`started ${clockTime(c.startedAt)}`); else meta.push("not started");
+  if (c.startedAt) { if (!c.running) meta.push(`started ${clockTime(c.startedAt)}`); } else meta.push("not started");
   if (!c.running && c.startedAt) meta.push("paused");
   const timers = subTimers(now);
   if (timers.length) {
