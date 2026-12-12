@@ -158,6 +158,12 @@
   .prow .pbar i { display: block; height: 100%; background: var(--green); } .prow .pbar i.over { background: var(--accent); }
   .sechead { display: flex; align-items: baseline; justify-content: space-between; margin: 16px 0 8px; }
   .sechead h2 { margin: 0; }
+  .sugbtn { display: block; width: 100%; text-align: left; margin: 0 0 10px; padding: 12px 14px; border-radius: 14px;
+    background: var(--panel2); border: 2px dashed var(--accent); color: var(--text); font: inherit; cursor: pointer; }
+  .sugbtn .ln { display: block; font-size: 18px; font-weight: 800; line-height: 1.35; }
+  .sugbtn .ln .in { color: var(--green); } .sugbtn .ln .out { color: var(--red); }
+  .sugbtn .go { display: block; margin-top: 6px; font-size: 14px; font-weight: 800; color: var(--accent); }
+  .sugbtn:active { transform: scale(.98); }
   /* team tabs in the header */
   #teamSeg { margin: 8px 0 0; }
   #teamSeg button { font-size: 17px; padding: 10px 6px; border-width: 2px; }
@@ -271,12 +277,13 @@
     <div id="subsWrap">
       <div class="sechead"><h2>Who's in for who <span class="count" id="subsCount">0</span></h2>
         <button class="small" data-act="allSubs">See all</button></div>
+      <button id="subsApply" class="sugbtn hidden"></button>
       <div id="subsRecent" class="subs"></div>
     </div>
     <details class="help"><summary>How to use this screen</summary>
       <p>Each row: <b>now</b> = time in (or waiting) this stretch · <b>in / out</b> = times subbed in and out · <b>wait</b> = total time waiting today.</p>
       <p><b>Big number</b> = total time played today. <b>%</b> = share of an even split (100% = even; green = owed time, orange = played the most).</p>
-      <p><b>Make subs</b> (bottom bar) does the suggested swaps: red <b>OUT</b> comes off, green <b>IN</b> goes on.</p>
+      <p><b>Make subs</b> (bottom bar), or tapping the suggested sub under <b>Who's in for who</b>, does the suggested swaps: red <b>OUT</b> comes off, green <b>IN</b> goes on.</p>
       <p><b>Tap any player</b> for score (+1 free throw, +2, +3), fouls (she fouled / she was fouled, with the other team's number) and subs. The team score is under the clock. At the foul limit (Settings) a player is fouled out and won't be suggested to go in.</p>
       <p>Players stay in the same spot (by number). <b>IN</b> = on court, <b>OUT</b> = waiting. To sub by hand, tap a player, then <b>Sub</b>, then pick the teammate — their IN/OUT labels switch and each shows who they went in or out for. Tap <b>⋯</b> if a player is hurt, sitting out, leaving, or changing team.</p>
     </details>
@@ -1008,7 +1015,18 @@ function render() {
   $("undoBtn").disabled = !undoStack.length;
   const realSubs = S.subs.filter((x) => x.g > 0 || x.outName); // leave out the starting lineup
   const teamSubs = teamsOn() ? realSubs.filter((x) => (x.team || "none") === viewTeam) : realSubs;
-  $("subsWrap").classList.toggle("hidden", !teamSubs.length);
+  $("subsWrap").classList.toggle("hidden", !teamSubs.length && !sug.length);
+  const sb = $("subsApply");
+  sb.classList.toggle("hidden", !sug.length);
+  if (sug.length) {
+    sb.dataset.apply = g == null ? "" : g;
+    sb.innerHTML = sug.map((x) => `<span class="ln">${x.out
+      ? `<span class="in">↑ ${esc(x.in.name)}</span> in for <span class="out">↓ ${esc(x.out.name)}</span>`
+      : `<span class="in">↑ ${esc(x.in.name)}</span> goes in`}</span>`).join("")
+      + `<span class="go">Suggested — tap to make ${sug.length > 1 ? "these subs" : "this sub"}</span>`;
+  } else delete sb.dataset.apply;
+  // the suggestion text in the bottom bar works as a button too
+  if (sug.length) $("sugText").dataset.apply = g == null ? "" : g; else delete $("sugText").dataset.apply;
   $("subsCount").textContent = teamSubs.length;
   $("subsRecent").innerHTML = teamSubs.slice(-3).reverse().map(subRow).join("");
   const sits = S.players.filter((p) => p.status === "sitout" && (!teamsOn() || tk(p) === viewTeam));
