@@ -1,5 +1,5 @@
 // Court Rotation — offline cache. Bump VERSION when any file changes.
-const VERSION = "court-rotation-v1";
+const VERSION = "court-rotation-v2";
 const FILES = ["./", "index.html", "manifest.json", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {
