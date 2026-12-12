@@ -308,7 +308,7 @@
 
     <h2>Roster</h2>
     <div class="row"><button data-act="resetRoster">Load the starting roster</button></div>
-    <p class="hint">Adds any missing starting players (Sofia, Peyton … Violet, Wyatt) and puts everyone back on their starting team (Wyatt: no team). Times are kept.</p>
+    <p class="hint">Adds any missing players from the season roster (Blue: Bo, Coco, Violet, Grace, Finley, Nora, Wyatt · Gold: Sofia, Charlotte, Kendall, Lana, Peyton, Thea, Julianna), sets their numbers, and puts everyone back on their roster team. Times are kept.</p>
 
     <h2>About</h2>
     <p class="hint">Works without internet once loaded. Everything is saved on this phone after every tap (and shared with your group if sharing is on) — reloading or closing the page does not lose anything, and the clock keeps running while the page is closed.</p>
@@ -340,10 +340,12 @@ const KEY = "courtRotation.v1";
 // The app opens with these players on a device that has nothing saved yet.
 // Edit the names here; team is "blue", "gold" or null. Jersey numbers can be set in the app (Players screen).
 const DEFAULT_ROSTER = [
-  ["Sofia", "blue"], ["Peyton", "blue"], ["Thea", "blue"], ["Charlotte", "blue"], ["Kendall", "blue"], ["Lana", "blue"],
-  ["Bo", "gold"], ["Finley", "gold"], ["Coco", "gold"], ["Gracie", "gold"], ["Nora", "gold"], ["Violet", "gold"],
-  ["Wyatt", null],
+  ["Bo", "blue", "8"], ["Coco", "blue", "4"], ["Violet", "blue", "9"], ["Grace", "blue", "6"],
+  ["Finley", "blue", "3"], ["Nora", "blue", "7"], ["Wyatt", "blue", "15"],
+  ["Sofia", "gold", "14"], ["Charlotte", "gold", "12"], ["Kendall", "gold", "8"], ["Lana", "gold", "1"],
+  ["Peyton", "gold", "1"], ["Thea", "gold", "2"], ["Julianna", "gold", ""],
 ];
+const ROSTER_ALIASES = { grace: ["gracie"] }; // older name in saved data -> starting-roster name
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -1041,12 +1043,15 @@ document.body.addEventListener("click", (e) => {
     const a = act.dataset.act;
     if (a === "allSubs") { tab = "stats"; render(); $("subsAll").scrollIntoView(); return; }
     if (a === "resetRoster") {
-      sure("Load the starting roster?", "Adds any missing starting players and puts each one back on their starting team. Times and anyone else you added are kept.", "Load roster").then((ok) => {
+      sure("Load the starting roster?", "Adds any missing starting players, sets everyone's number, and puts each one back on their starting team. Times and anyone else you added are kept.", "Load roster").then((ok) => {
         if (!ok) return;
         snapshot(); const now = Date.now(); settle(now);
-        for (const [name, team] of DEFAULT_ROSTER) {
-          let p = S.players.find((x) => x.name.toLowerCase() === name.toLowerCase());
+        for (const [name, team, num] of DEFAULT_ROSTER) {
+          const names = [name.toLowerCase(), ...(ROSTER_ALIASES[name.toLowerCase()] || [])];
+          let p = S.players.find((x) => names.includes(x.name.toLowerCase()));
           if (!p) { p = newPlayer(name); p.status = "bench"; S.players.push(p); }
+          p.name = name;
+          if (num) p.num = num;
           if ((p.team || null) !== (team || null)) {
             if (p.status === "court") { p.status = "bench"; p.outs = (p.outs || 0) + 1; p.waitMs = 0; }
             p.team = team || null;
