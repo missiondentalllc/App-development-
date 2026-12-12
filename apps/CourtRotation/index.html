@@ -56,6 +56,18 @@
   .card .sg b { font-size: 16px; font-weight: 700; }
   .card .sg b.lo { color: var(--green); } .card .sg b.hi { color: var(--accent); }
   .card .bar { margin-right: 44px; }
+  .card.t-blue { border-left: 6px solid #3d7bff; } .card.t-gold { border-left: 6px solid #f2b627; }
+  .tchip { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 8px; margin-left: 6px; vertical-align: middle; }
+  .tchip.blue { background: #3d7bff; color: #fff; } .tchip.gold { background: #f2b627; color: #2a1d00; } .tchip.none { background: var(--panel2); color: var(--muted); }
+  .teamhead { display: flex; align-items: center; gap: 10px; margin: 22px 0 6px; padding: 8px 12px; border-radius: 12px; font-weight: 800; font-size: 20px; }
+  .teamhead.blue { background: #3d7bff; color: #fff; } .teamhead.gold { background: #f2b627; color: #2a1d00; } .teamhead.none { background: var(--panel2); }
+  .teamhead .hint { color: inherit; opacity: .85; font-weight: 600; font-size: 14px; }
+  .seg { display: flex; gap: 6px; margin-bottom: 10px; }
+  .seg button { flex: 1; padding: 10px 6px; font-weight: 700; }
+  .seg button.on.blue { background: #3d7bff; border-color: #3d7bff; color: #fff; }
+  .seg button.on.gold { background: #f2b627; border-color: #f2b627; color: #2a1d00; }
+  .seg button.on.all { background: var(--text); color: var(--bg); }
+  .rgroup { margin: 14px 0 6px; font-weight: 700; }
   .card .pair { font-size: 13px; color: var(--muted); margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .card .pair b { color: var(--text); }
   .subs { display: flex; flex-direction: column; gap: 6px; }
@@ -144,23 +156,9 @@
   <section id="tab-court">
     <div id="subBanner" class="banner hidden"><span class="grow">⏰ Time to sub</span><button class="small" data-act="dismissSub">Later</button></div>
 
-    <div class="panel">
-      <div class="row" style="justify-content:space-between">
-        <strong>Suggested subs</strong>
-        <span class="hint" id="fairHint"></span>
-      </div>
-      <div id="sugList" class="sug" style="margin-top:8px"></div>
-      <div class="row" style="margin-top:10px">
-        <button id="applySug" class="primary">Make these subs</button>
-        <button id="undoBtn" class="small">Undo</button>
-      </div>
-    </div>
-
-    <h2>On court <span class="count" id="courtCount">0/5</span></h2>
-    <div id="courtGrid" class="grid"></div>
-
-    <h2>Waiting <span class="count" id="benchCount">0</span></h2>
-    <div id="benchGrid" class="grid"></div>
+    <div id="teamSeg" class="seg hidden"></div>
+    <div class="row" style="justify-content:flex-end"><button id="undoBtn" class="small">Undo last change</button></div>
+    <div id="courtArea"></div>
     <div id="subsWrap">
       <h2>Who's in for who <span class="count" id="subsCount">0</span></h2>
       <div id="subsRecent" class="subs"></div>
@@ -178,7 +176,10 @@
   <section id="tab-roster" class="hidden">
     <h2>Add players</h2>
     <textarea id="addNames" placeholder="Type names — one per line or separated by commas"></textarea>
-    <div class="row" style="margin-top:8px"><button id="addBtn" class="primary">Add</button>
+    <div class="row" style="margin-top:8px">
+      <label class="hint">Team <select id="addTeam" style="font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px">
+        <option value="">No team</option><option value="blue">Blue</option><option value="gold">Gold</option></select></label>
+      <button id="addBtn" class="primary">Add</button>
       <span class="hint">New players are marked here today.</span></div>
 
     <h2>Who's here today <span class="count" id="presentCount">0</span></h2>
@@ -187,6 +188,7 @@
       <button class="small" data-act="noneHere">Nobody here</button>
     </div>
     <div id="rosterList" class="list"></div>
+    <p class="hint">Change anyone's team from the first dropdown, any game. A player moved off the court during play comes off and waits on the new team.</p>
     <p class="hint">“Injured” and “Sitting out” keep the player's time for today but leave them out of the rotation until you put them back. “Not here” is for players who didn't come or went home.</p>
   </section>
 
@@ -195,7 +197,7 @@
     <h2>Playing time today</h2>
     <div class="panel" style="overflow-x:auto">
       <table>
-        <thead><tr><th>Player</th><th>Played</th><th>Fair %</th><th>In</th><th>Out</th><th>Waited</th></tr></thead>
+        <thead><tr><th>Player</th><th>Team</th><th>Played</th><th>Fair %</th><th>In</th><th>Out</th><th>Waited</th></tr></thead>
         <tbody id="statsBody"></tbody>
       </table>
     </div>
@@ -372,25 +374,39 @@ function fmt(ms) {
 function clockTime(ts) { return new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
 function addLog(text) { S.log.push({ t: Date.now(), g: liveGame(), game: S.clock.game, text }); }
 
-const court = () => S.players.filter((p) => p.status === "court");
-const bench = () => S.players.filter((p) => p.status === "bench");
+// ---------- teams ----------
+const TEAMS = { blue: "Blue", gold: "Gold", none: "No team" };
+const tk = (p) => p.team || "none";
+const teamsOn = () => S.players.some((p) => p.team);
+// The rotation groups: Blue and Gold (plus anyone with no team), or everyone when teams aren't used.
+function groups() {
+  if (!teamsOn()) return [null];
+  const g = ["blue", "gold"];
+  if (S.players.some((p) => !p.team && (p.status === "court" || p.status === "bench"))) g.push("none");
+  return g;
+}
+const inG = (p, g) => g == null || tk(p) === g;
+const gName = (g) => (g == null ? "" : TEAMS[g]);
+let viewTeam = "all";
+const court = (g) => S.players.filter((p) => p.status === "court" && inG(p, g));
+const bench = (g) => S.players.filter((p) => p.status === "bench" && inG(p, g));
 const present = () => S.players.filter((p) => p.status !== "away");
 const byId = (id) => S.players.find((p) => p.id === id);
 
 // ---------- the fairness engine ----------
 // Fair share = total court time so far spread evenly over everyone who has been here today.
-function fairShare(now = Date.now()) {
-  const ps = S.players.filter((p) => p.status === "court" || p.status === "bench");
+function fairShare(now = Date.now(), g = null) {
+  const ps = S.players.filter((p) => (p.status === "court" || p.status === "bench") && inG(p, g));
   if (!ps.length) return 0;
   const total = ps.reduce((a, p) => a + live(p, "playMs", now), 0);
   return total / ps.length;
 }
 
-function suggest(now = Date.now()) {
+function suggest(now = Date.now(), g = null) {
   const st = S.settings, out = [];
-  const waiting = bench().sort((a, b) =>
+  const waiting = bench(g).sort((a, b) =>
     live(a, "playMs", now) - live(b, "playMs", now) || live(b, "waitMs", now) - live(a, "waitMs", now));
-  const onCourt = court();
+  const onCourt = court(g);
   const open = Math.max(0, st.courtSize - onCourt.length);
   // 1) fill open spots with whoever has played least
   const fills = waiting.slice(0, open).map((p) => ({ out: null, in: p }));
@@ -427,8 +443,10 @@ function doSubs(pairs) {
     if (out) takeOut(out, now);
     else {
       // Filling an open spot: pair with whoever left it (injured, sitting out, left, or taken off).
-      while (S.openSpots.length) {
-        const o = S.openSpots.shift(), op = byId(o.id);
+      for (let i = 0; i < S.openSpots.length; i++) {
+        const o = S.openSpots[i], op = byId(o.id);
+        if ((o.team || "none") !== tk(s.in) && teamsOn()) continue; // a spot on the other team
+        S.openSpots.splice(i--, 1);
         if (op && op.status === "court") continue; // they came back on already
         out = op || { id: o.id, name: o.name }; why = o.why; outStint = o.stint; break;
       }
@@ -436,12 +454,13 @@ function doSubs(pairs) {
     putIn(s.in, now);
     s.in.inFor = out ? out.id : null; s.in.inForName = out ? out.name : null; s.in.inAt = S.clock.gameMs;
     if (out && out.status) { out.outFor = s.in.id; out.outForName = s.in.name; out.outAt = S.clock.gameMs; }
-    S.subs.push({ t: now, g: S.clock.gameMs, game: S.clock.game, in: s.in.id, inName: s.in.name,
+    S.clock.lastSubBy = Object.assign({}, S.clock.lastSubBy, { [tk(s.in)]: S.clock.gameMs });
+    S.subs.push({ t: now, g: S.clock.gameMs, game: S.clock.game, team: s.in.team || null, in: s.in.id, inName: s.in.name,
       out: out ? out.id : null, outName: out ? out.name : null, outStint, why });
     parts.push(out ? `${s.in.name} in for ${out.name}${why ? ` (${why.toLowerCase()})` : ""}` : `${s.in.name} in`);
   }
   addLog(parts.join(" · "));
-  S.clock.lastSubGameMs = S.clock.gameMs; S.clock.snoozeGameMs = null; alerted = false;
+  S.clock.lastSubGameMs = S.clock.gameMs; S.clock.snoozeGameMs = null;
   selected = null;
   save(); render();
 }
@@ -465,7 +484,7 @@ async function endGame() {
   const now = Date.now(), c = S.clock;
   settle(now);
   addLog(`Game ${c.game} ended — game clock ${fmt(c.gameMs)}`);
-  c.running = false; c.gameMs = 0; c.game += 1; c.startedAt = null; c.lastSubGameMs = 0; c.snoozeGameMs = null;
+  c.running = false; c.gameMs = 0; c.game += 1; c.startedAt = null; c.lastSubGameMs = 0; c.lastSubBy = {}; c.snoozeGameMs = null;
   releaseWake(); save(); render();
 }
 async function newDay() {
@@ -479,7 +498,7 @@ async function newDay() {
 function newPlayer(name, id) {
   return { id: id || "p" + S.seq++, name, status: "away", playMs: 0, benchMs: 0, stintMs: 0, waitMs: 0, ins: 0, outs: 0 };
 }
-function addPlayers(text) {
+function addPlayers(text, team) {
   const names = text.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
   if (!names.length) return;
   snapshot();
@@ -487,6 +506,7 @@ function addPlayers(text) {
   for (const n of names) {
     let p = S.players.find((x) => x.name.toLowerCase() === n.toLowerCase());
     if (!p) { p = newPlayer(n); S.players.push(p); }
+    if (team !== undefined && team !== (p.team || null)) { p.team = team; }
     if (p.status === "away") { p.status = "bench"; p.waitMs = 0; addLog(`${p.name} arrived`); }
   }
   save(); render();
@@ -501,7 +521,7 @@ function setStatus(p, key) {
   const wasCourt = p.status === "court";
   if (wasCourt) {
     p.outs = (p.outs || 0) + 1;
-    S.openSpots.push({ id: p.id, name: p.name, stint: p.stintMs, why: STATUS_LABEL[key] === "Playing" ? null : STATUS_LABEL[key] === "Not here" ? "Left" : STATUS_LABEL[key] });
+    S.openSpots.push({ id: p.id, name: p.name, team: p.team || null, stint: p.stintMs, why: STATUS_LABEL[key] === "Playing" ? null : STATUS_LABEL[key] === "Not here" ? "Left" : STATUS_LABEL[key] });
     p.outFor = null; p.outForName = null; p.outAt = S.clock.gameMs;
   }
   if (selected === p.id) selected = null;
@@ -517,12 +537,29 @@ function setStatus(p, key) {
   }
   save(); render();
 }
+function moveTeam(p, team) {
+  team = team || null;
+  if (!p || (p.team || null) === team) return;
+  snapshot();
+  const now = Date.now(); settle(now);
+  if (p.status === "court") {
+    p.outs = (p.outs || 0) + 1;
+    S.openSpots.push({ id: p.id, name: p.name, team: p.team || null, stint: p.stintMs, why: "Changed team" });
+    p.status = "bench"; p.waitMs = 0; p.outFor = null; p.outForName = null;
+  }
+  p.inFor = null; p.inForName = null;
+  addLog(`${p.name} moved to ${team ? TEAMS[team] : "no team"}`);
+  p.team = team;
+  if (selected === p.id) selected = null;
+  save(); render();
+}
 function openMenu(p) {
   const opts = [];
   if (p.status !== "court" && p.status !== "bench") opts.push(["play", "✅ Back in the rotation"]);
   if (statusKey(p) !== "injured") opts.push(["injured", "🩹 Injured — take out of rotation"]);
   if (statusKey(p) !== "sitout") opts.push(["sitout", "🪑 Doesn't want to play — sit out"]);
   if (p.status !== "away") opts.push(["away", "🚪 Left for the day"]);
+  for (const t of ["blue", "gold"]) if (p.team !== t) opts.push(["team:" + t, `Move to ${TEAMS[t]}${p.status === "court" ? " (comes off court)" : ""}`]);
   opts.push(["rename", "✎ Change name"]);
   $("sheetBox").innerHTML = `<div class="ttl">${esc(p.name)}${p.status === "court" ? ' <span class="hint">· on court</span>' : ""}</div>`
     + opts.map(([k, t]) => `<button data-sheet="${k}" data-pid="${p.id}">${t}</button>`).join("")
@@ -546,15 +583,16 @@ function tapCard(id) {
   const p = byId(id); if (!p) return;
   if (selected === id) { selected = null; return render(); }
   const sel = selected && byId(selected);
-  if (sel && sel.status !== p.status) {
+  if (sel && sel.status !== p.status && sel.status !== "sitout" && p.status !== "sitout" && tk(sel) === tk(p)) {
     const o = sel.status === "court" ? sel : p, i = sel.status === "bench" ? sel : p;
     return doSubs([{ out: o, in: i }]);
   }
-  if (p.status === "bench" && court().length < S.settings.courtSize && !sel) return doSubs([{ out: null, in: p }]);
-  if (p.status === "court" && !sel && bench().length === 0) {
+  const pg = teamsOn() ? tk(p) : null;
+  if (p.status === "bench" && court(pg).length < S.settings.courtSize && !sel) return doSubs([{ out: null, in: p }]);
+  if (p.status === "court" && !sel && bench(pg).length === 0) {
     sure(`Take ${p.name} off the court?`, "Nobody is waiting to replace them.", "Take off").then((ok) => {
       if (!ok) return;
-      snapshot(); const now = Date.now(); settle(now); S.openSpots.push({ id: p.id, name: p.name, stint: p.stintMs, why: "Taken off" }); takeOut(p, now); p.outFor = null; p.outForName = null; addLog(`${p.name} out`); save(); render();
+      snapshot(); const now = Date.now(); settle(now); S.openSpots.push({ id: p.id, name: p.name, team: p.team || null, stint: p.stintMs, why: "Taken off" }); takeOut(p, now); p.outFor = null; p.outForName = null; addLog(`${p.name} out`); save(); render();
     });
     return;
   }
@@ -586,12 +624,21 @@ function beep() {
   } catch (e) {}
   try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
 }
-function subDue(now) {
-  const st = S.settings, c = S.clock;
-  if (!st.subEveryMin || !c.startedAt) return false;
-  const base = c.snoozeGameMs != null ? c.snoozeGameMs : c.lastSubGameMs;
-  return liveGame(now) - base >= st.subEveryMin * 60000 && bench().length > 0;
+// Time left until each team's next sub (only teams with someone waiting).
+function subTimers(now) {
+  const st = S.settings, c = S.clock, out = [];
+  if (!st.subEveryMin || !c.startedAt) return out;
+  for (const g of groups()) {
+    if (!bench(g).length) continue;
+    let base = (c.lastSubBy || {})[g == null ? "none" : g];
+    if (base == null) base = c.lastSubGameMs || 0;
+    if (c.snoozeGameMs != null) base = Math.max(base, c.snoozeGameMs);
+    out.push({ g, left: st.subEveryMin * 60000 - (liveGame(now) - base) });
+  }
+  return out;
 }
+const dueTeams = (now) => subTimers(now).filter((x) => x.left <= 0).map((x) => x.g);
+function subDue(now) { return dueTeams(now).length > 0; }
 
 // ---------- rendering ----------
 const fairCls = (fp) => (fp == null ? "" : fp < 85 ? "lo" : fp > 115 ? "hi" : "");
@@ -600,12 +647,13 @@ function subRow(x) {
     ? `<span class="in">↑ ${esc(x.inName)}</span> in for <span class="out">↓ ${esc(x.outName)}</span>${x.why ? ` <span class="hint">(${esc(x.why.toLowerCase())})</span>` : ""}`
       + (x.outStint != null ? `<div class="hint">${esc(x.outName)} had been in ${fmt(x.outStint)}</div>` : "")
     : `<span class="in">↑ ${esc(x.inName)}</span> in <span class="hint">(open spot)</span>`;
-  return `<div class="subrow"><div class="t">G${x.game} ${fmt(x.g)}<br>${clockTime(x.t)}</div><div>${out}</div></div>`;
+  return `<div class="subrow"><div class="t">G${x.game} ${fmt(x.g)}<br>${clockTime(x.t)}</div><div>${x.team ? `<span class="tchip ${x.team}" style="margin:0 6px 0 0">${TEAMS[x.team]}</span>` : ""}${out}</div></div>`;
 }
 function card(p, sugMap, fair, now) {
   const play = live(p, "playMs", now);
   const pct = fair > 0 ? Math.min(100, (play / fair) * 50) : 0; // half bar = fair share
   const cls = ["card", p.status];
+  if (p.team) cls.push("t-" + p.team);
   const sg = sugMap.get(p.id);
   if (sg) cls.push(sg === "out" ? "sugout" : "sugin");
   if (selected === p.id) cls.push("selected");
@@ -642,17 +690,35 @@ function render() {
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
 
   // court tab
-  const sug = suggest(now), sugMap = new Map();
-  for (const s of sug) { if (s.out) sugMap.set(s.out.id, "out"); sugMap.set(s.in.id, "in"); }
-  const fair = fairShare(now);
-  const onC = court().sort((a, b) => live(b, "playMs", now) - live(a, "playMs", now));
-  const onB = bench().sort((a, b) => live(a, "playMs", now) - live(b, "playMs", now));
-  $("courtCount").textContent = `${onC.length}/${st.courtSize}`;
-  $("benchCount").textContent = onB.length;
-  $("courtGrid").innerHTML = onC.length ? onC.map((p) => card(p, sugMap, fair, now)).join("")
-    : `<div class="empty">Nobody on court yet. Tap “Make these subs” to fill the court.</div>`;
-  $("benchGrid").innerHTML = onB.length ? onB.map((p) => card(p, sugMap, fair, now)).join("")
-    : `<div class="empty">${present().length ? "Nobody waiting." : "Add players on the Players tab."}</div>`;
+  const gs = groups();
+  const team = teamsOn();
+  if (team && viewTeam !== "all" && !gs.includes(viewTeam)) viewTeam = "all";
+  $("teamSeg").classList.toggle("hidden", !team);
+  if (team) $("teamSeg").innerHTML = ["all", ...gs].map((g) => `<button class="${g} ${viewTeam === g ? "on" : ""}" data-view="${g}">${g === "all" ? "Both" : TEAMS[g]}</button>`).join("");
+  const shown = team && viewTeam !== "all" ? [viewTeam] : gs;
+  $("courtArea").innerHTML = shown.map((g) => {
+    const sug = suggest(now, g), sugMap = new Map();
+    for (const x of sug) { if (x.out) sugMap.set(x.out.id, "out"); sugMap.set(x.in.id, "in"); }
+    const fair = fairShare(now, g);
+    const onC = court(g).sort((a, b) => live(b, "playMs", now) - live(a, "playMs", now));
+    const onB = bench(g).sort((a, b) => live(a, "playMs", now) - live(b, "playMs", now));
+    const any = onC.length + onB.length;
+    const head = g == null ? "" : `<div class="teamhead ${g}">${esc(TEAMS[g])} <span class="hint">${onC.length}/${st.courtSize} on court · ${onB.length} waiting</span></div>`;
+    const sugHtml = sug.length
+      ? sug.map((x) => `<div class="sugrow">${x.out ? `<span class="out">↓ ${esc(x.out.name)}</span><span class="hint" data-live="${x.out.id}:playMs">${fmt(live(x.out, "playMs", now))}</span><span>→</span>` : `<span class="hint">open spot →</span>`}<span class="in">↑ ${esc(x.in.name)}</span><span class="hint" data-live="${x.in.id}:playMs">${fmt(live(x.in, "playMs", now))}</span></div>`).join("")
+      : `<div class="hint">${any ? "Playing time is even — no subs needed right now." : present().length ? "No players here on this team." : "Add players first."}</div>`;
+    return `${head}<div class="panel">
+        <div class="row" style="justify-content:space-between"><strong>Suggested subs${g ? " — " + esc(TEAMS[g]) : ""}</strong>
+          <span class="hint">${any ? `even share ≈ ${fmt(fair)}` : ""}</span></div>
+        <div class="sug" style="margin-top:8px">${sugHtml}</div>
+        <div class="row" style="margin-top:10px"><button class="primary" data-apply="${g == null ? "" : g}" ${sug.length ? "" : "disabled"}>Make these subs</button></div>
+      </div>
+      <h2>On court <span class="count">${onC.length}/${st.courtSize}</span></h2>
+      <div class="grid">${onC.length ? onC.map((p) => card(p, sugMap, fair, now)).join("") : `<div class="empty">Nobody on court yet. Tap “Make these subs” to fill the court.</div>`}</div>
+      <h2>Waiting <span class="count">${onB.length}</span></h2>
+      <div class="grid">${onB.length ? onB.map((p) => card(p, sugMap, fair, now)).join("") : `<div class="empty">${present().length ? "Nobody waiting." : "Add players on the Players tab."}</div>`}</div>`;
+  }).join("");
+  $("undoBtn").disabled = !undoStack.length;
   const realSubs = S.subs.filter((x) => x.g > 0 || x.outName); // leave out the starting lineup
   $("subsWrap").classList.toggle("hidden", !realSubs.length);
   $("subsCount").textContent = realSubs.length;
@@ -660,21 +726,19 @@ function render() {
   const sits = S.players.filter((p) => p.status === "sitout");
   $("sitWrap").classList.toggle("hidden", !sits.length);
   $("sitCount").textContent = sits.length;
-  $("sitList").innerHTML = sits.map((p) => `<div class="li inactive"><span class="nm">${esc(p.name)}<span class="chip">${esc(p.reason || "Sitting out")}</span>
+  $("sitList").innerHTML = sits.map((p) => `<div class="li inactive"><span class="nm">${esc(p.name)}${p.team ? `<span class="tchip ${p.team}">${TEAMS[p.team]}</span>` : ""}<span class="chip">${esc(p.reason || "Sitting out")}</span>
       <span class="hint"> · played <span data-live="${p.id}:playMs">${fmt(live(p, "playMs", now))}</span></span></span>
       <button class="small go" data-back="${p.id}">Put back in</button></div>`).join("");
-  $("sugList").innerHTML = sug.length
-    ? sug.map((s) => `<div class="sugrow">${s.out ? `<span class="out">↓ ${esc(s.out.name)}</span><span class="hint" data-live="${s.out.id}:playMs">${fmt(live(s.out, "playMs", now))}</span><span>→</span>` : `<span class="hint">open spot →</span>`}<span class="in">↑ ${esc(s.in.name)}</span><span class="hint" data-live="${s.in.id}:playMs">${fmt(live(s.in, "playMs", now))}</span></div>`).join("")
-    : `<div class="hint">${present().length ? "Playing time is even — no subs needed right now." : "Add players first."}</div>`;
-  $("applySug").disabled = !sug.length;
-  $("undoBtn").disabled = !undoStack.length;
-  $("fairHint").textContent = present().length ? `even share ≈ ${fmt(fair)}` : "";
+
 
   // roster tab
-  const all = S.players.slice().sort((a, b) => a.name.localeCompare(b.name));
+  const order = { blue: 0, gold: 1, none: 2 };
+  const all = S.players.slice().sort((a, b) => (order[tk(a)] - order[tk(b)]) || a.name.localeCompare(b.name));
   $("presentCount").textContent = present().length;
-  $("rosterList").innerHTML = all.length ? all.map((p) => `<div class="li ${p.status === "sitout" || p.status === "away" ? "inactive" : ""}">
+  let lastT = null;
+  $("rosterList").innerHTML = all.length ? all.map((p) => (teamsOn() && tk(p) !== lastT ? `<div class="rgroup"><span class="tchip ${(lastT = tk(p))}" style="margin:0">${TEAMS[tk(p)]}</span> <span class="hint">${S.players.filter((x) => tk(x) === tk(p) && x.status !== "away").length} here</span></div>` : "") + `<div class="li ${p.status === "sitout" || p.status === "away" ? "inactive" : ""}">
       <span class="nm">${esc(p.name)}${p.status === "court" ? ' <span class="hint">· on court</span>' : ""}</span>
+      <select data-team="${p.id}" aria-label="Team">${[["", "No team"], ["blue", "Blue"], ["gold", "Gold"]].map(([k, t]) => `<option value="${k}"${(p.team || "") === k ? " selected" : ""}>${t}</option>`).join("")}</select>
       <select data-status="${p.id}">${Object.entries(STATUS_LABEL).map(([k, t]) => `<option value="${k}"${statusKey(p) === k ? " selected" : ""}>${t}</option>`).join("")}</select>
       <button class="small" data-rename="${p.id}">✎</button>
       <button class="small danger" data-del="${p.id}">✕</button></div>`).join("")
@@ -694,15 +758,15 @@ function render() {
   tick();
 }
 function renderStats(now = Date.now()) {
-  const fair = fairShare(now);
+  const order = { blue: 0, gold: 1, none: 2 };
   const rows = S.players.filter((p) => p.status !== "away" || p.playMs > 0 || p.benchMs > 0)
-    .sort((a, b) => live(b, "playMs", now) - live(a, "playMs", now));
+    .sort((a, b) => (teamsOn() ? order[tk(a)] - order[tk(b)] : 0) || live(b, "playMs", now) - live(a, "playMs", now));
   $("statsBody").innerHTML = rows.length ? rows.map((p) => {
-    const play = live(p, "playMs", now);
+    const play = live(p, "playMs", now), fair = fairShare(now, teamsOn() ? tk(p) : null);
     return `<tr><td>${esc(p.name)}${p.status === "court" ? " ●" : p.status === "away" ? " <span class='hint'>(left)</span>" : p.status === "sitout" ? ` <span class='hint'>(${esc((p.reason || "sitting out").toLowerCase())})</span>` : ""}</td>
-      <td>${fmt(play)}</td><td>${fair ? Math.round((play / fair) * 100) + "%" : "—"}</td>
+      <td>${p.team ? `<span class="tchip ${p.team}" style="margin:0">${TEAMS[p.team]}</span>` : ""}</td><td>${fmt(play)}</td><td>${fair ? Math.round((play / fair) * 100) + "%" : "—"}</td>
       <td>${p.ins || 0}</td><td>${p.outs || 0}</td><td>${fmt(live(p, "benchMs", now))}</td></tr>`;
-  }).join("") : `<tr><td colspan="6" class="hint">No playing time yet.</td></tr>`;
+  }).join("") : `<tr><td colspan="7" class="hint">No playing time yet.</td></tr>`;
   const realSubs = S.subs.filter((x) => x.g > 0 || x.outName);
   $("subsAll").innerHTML = realSubs.length ? realSubs.slice().reverse().map(subRow).join("") : `<div class="empty">No subs yet.</div>`;
   const pairs = new Map();
@@ -721,23 +785,26 @@ function tick() {
   const meta = [`Game ${c.game}`];
   if (c.startedAt) meta.push(`started ${clockTime(c.startedAt)}`); else meta.push("not started");
   if (!c.running && c.startedAt) meta.push("paused");
-  if (c.startedAt && S.settings.subEveryMin && bench().length) {
-    const base = c.snoozeGameMs != null ? c.snoozeGameMs : c.lastSubGameMs;
-    const left = S.settings.subEveryMin * 60000 - (liveGame(now) - base);
+  const timers = subTimers(now);
+  if (timers.length) {
+    const left = Math.min(...timers.map((x) => x.left));
     meta.push(left > 0 ? `next sub ${fmt(left + 999)}` : "sub now");
   }
   $("clockmeta").textContent = meta.join(" · ");
-  const fair = fairShare(now);
+  const fairBy = {}; for (const g of groups()) fairBy[g == null ? "" : g] = fairShare(now, g);
+  const fairOf = (p) => fairBy[teamsOn() ? tk(p) : ""] || 0;
   document.querySelectorAll("[data-live]").forEach((el) => {
     const [id, f] = el.dataset.live.split(":"); const p = byId(id); if (p) el.textContent = fmt(live(p, f, now));
   });
   document.querySelectorAll("[data-fair]").forEach((el) => {
     const p = byId(el.dataset.fair); if (!p) return;
+    const fair = fairOf(p);
     const fp = fair > 0 ? Math.round((live(p, "playMs", now) / fair) * 100) : null;
     el.textContent = fp == null ? "—" : fp + "%"; el.className = fairCls(fp);
   });
   document.querySelectorAll("[data-bar]").forEach((el) => {
     const p = byId(el.dataset.bar); if (!p) return;
+    const fair = fairOf(p);
     const play = live(p, "playMs", now);
     el.style.width = (fair > 0 ? Math.min(100, (play / fair) * 50) : 0) + "%";
     el.classList.toggle("over", play > fair * 1.15);
@@ -745,11 +812,12 @@ function tick() {
   // sub-time banner + alert
   const due = c.running && subDue(now);
   $("subBanner").classList.toggle("hidden", !due);
+  if (due) { const d = dueTeams(now).filter((g) => g != null); $("subBanner").querySelector("span").textContent = "⏰ Time to sub" + (d.length ? " — " + d.map(gName).join(" & ") : ""); }
   if (due && !alerted) { alerted = true; if (S.settings.alert) beep(); }
   if (!due) alerted = false;
   // refresh suggestions when they change (time moves the ranking)
   if (c.running) {
-    const key = suggest(now).map((s) => (s.out ? s.out.id : "-") + ">" + s.in.id).join(",");
+    const key = groups().map((g) => suggest(now, g).map((s) => (s.out ? s.out.id : "-") + ">" + s.in.id).join(",")).join("|");
     if (key !== lastSugKey) { lastSugKey = key; if (!["TEXTAREA", "SELECT", "INPUT"].includes(document.activeElement?.tagName)) render(); }
   }
 }
@@ -760,9 +828,9 @@ document.querySelector("nav").addEventListener("click", (e) => {
   tab = b.dataset.tab; selected = null; render(); window.scrollTo(0, 0);
 });
 $("startBtn").onclick = toggleClock;
-$("applySug").onclick = () => doSubs(suggest());
+
 $("undoBtn").onclick = undo;
-$("addBtn").onclick = () => { addPlayers($("addNames").value); $("addNames").value = ""; };
+$("addBtn").onclick = () => { addPlayers($("addNames").value, $("addTeam").value || null); $("addNames").value = ""; };
 $("endGameBtn").onclick = endGame;
 $("newDayBtn").onclick = newDay;
 $("shareBtn").onclick = async () => {
@@ -796,8 +864,11 @@ document.body.addEventListener("click", (e) => {
     closeMenu(); const p = byId(sh.dataset.pid); const k = sh.dataset.sheet;
     if (!p || k === "cancel") return;
     if (k === "rename") return renamePlayer(p);
+    if (k.startsWith("team:")) return moveTeam(p, k.slice(5));
     return setStatus(p, k);
   }
+  const ap = t.closest("[data-apply]"); if (ap) return doSubs(suggest(Date.now(), ap.dataset.apply || null));
+  const vw = t.closest("[data-view]"); if (vw) { viewTeam = vw.dataset.view; selected = null; return render(); }
   const menu = t.closest("[data-menu]"); if (menu) return openMenu(byId(menu.dataset.menu));
   const back = t.closest("[data-back]"); if (back) return setStatus(byId(back.dataset.back), "play");
   const cardEl = t.closest("[data-card]"); if (cardEl) return tapCard(cardEl.dataset.card);
@@ -824,6 +895,8 @@ document.body.addEventListener("click", (e) => {
 document.body.addEventListener("change", (e) => {
   const sel = e.target.closest("select[data-status]");
   if (sel) setStatus(byId(sel.dataset.status), sel.value);
+  const ts = e.target.closest("select[data-team]");
+  if (ts) moveTeam(byId(ts.dataset.team), ts.value || null);
 });
 function bindNum(id, key, min, max) {
   $(id).addEventListener("change", (e) => {
