@@ -224,6 +224,21 @@
   .clock { font-size: 34px !important; }
   #teamSeg button { padding: 6px 6px !important; }
   #teamSeg .sc { font-size: 22px; font-weight: 900; margin-left: 8px; font-variant-numeric: tabular-nums; }
+  .padlbl { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 4px 4px 0; }
+  .pad3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  #sheet .box .pad3 button, #sheet .box .pad button { text-align: center; font-size: 24px; font-weight: 900; padding: 14px 6px; line-height: 1.1; }
+  #sheet .box .pad button { font-size: 17px; }
+  #sheet .box button small { display: block; font-size: 12px; font-weight: 700; opacity: .8; margin-top: 2px; }
+  #sheet .box .pad3 button.pts { background: var(--green); border-color: var(--green); color: #06210f; }
+  #sheet .box .pad button.fouled { background: #7a4be0; border-color: #7a4be0; color: #fff; }
+  #sheet .box .subbtn { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 800; text-align: center; }
+  #sheet .box .pick { display: flex; align-items: center; gap: 8px; }
+  #sheet .box .pick b { font-size: 18px; }
+  .oppnum { text-align: center; font-size: 44px; font-weight: 900; font-variant-numeric: tabular-nums; padding: 2px 0; }
+  .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  #sheet .box .keys button { text-align: center; font-size: 26px; font-weight: 800; padding: 12px 0; }
+  #sheet { overflow-y: auto; }
+  #sheet .box { max-height: 100%; overflow-y: auto; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -262,8 +277,8 @@
       <p>Each row: <b>now</b> = time in (or waiting) this stretch · <b>in / out</b> = times subbed in and out · <b>wait</b> = total time waiting today.</p>
       <p><b>Big number</b> = total time played today. <b>%</b> = share of an even split (100% = even; green = owed time, orange = played the most).</p>
       <p><b>Make subs</b> (bottom bar) does the suggested swaps: red <b>OUT</b> comes off, green <b>IN</b> goes on.</p>
-      <p>Tap <b>＋</b> on a player for points (+1, +2, +3) or a foul. The team score is under the clock. At the foul limit (Settings) a player is fouled out and won't be suggested to go in.</p>
-      <p>Players stay in the same spot (by number). <b>IN</b> = on court, <b>OUT</b> = waiting. To swap by hand, tap one player, then the other — their IN/OUT labels switch and each shows who they went in or out for. Tap <b>⋯</b> if a player is hurt, sitting out, leaving, or changing team.</p>
+      <p><b>Tap any player</b> for score (+1 free throw, +2, +3), fouls (she fouled / she was fouled, with the other team's number) and subs. The team score is under the clock. At the foul limit (Settings) a player is fouled out and won't be suggested to go in.</p>
+      <p>Players stay in the same spot (by number). <b>IN</b> = on court, <b>OUT</b> = waiting. To sub by hand, tap a player, then <b>Sub</b>, then pick the teammate — their IN/OUT labels switch and each shows who they went in or out for. Tap <b>⋯</b> if a player is hurt, sitting out, leaving, or changing team.</p>
     </details>
   </section>
 
@@ -292,11 +307,11 @@
     <h2>Playing time today</h2>
     <div class="panel" style="overflow-x:auto">
       <table>
-        <thead><tr><th>#</th><th>Player</th><th>Team</th><th>Pts</th><th>Fouls</th><th>Played</th><th>Fair %</th><th>In</th><th>Out</th><th>Waited</th></tr></thead>
+        <thead><tr><th>#</th><th>Player</th><th>Team</th><th>Pts</th><th>Fouls</th><th>Fouled</th><th>Played</th><th>Fair %</th><th>In</th><th>Out</th><th>Waited</th></tr></thead>
         <tbody id="statsBody"></tbody>
       </table>
     </div>
-    <p class="hint">Points and fouls are today's totals (all games). The Court screen shows this game's.</p>
+    <p class="hint">Points and fouls are today's totals (all games). Fouls = fouls she made; Fouled = times she was fouled. The other team's numbers are in the game log. The Court screen shows this game's.</p>
     <p class="hint">“Fair %” compares each player's time with an even share of court time among the players who have been here. 100% = exactly even.</p>
     <div class="row">
       <button id="shareBtn">Share summary</button>
@@ -554,56 +569,109 @@ function suggest(now = Date.now(), g = null) {
 // ---------- points and fouls ----------
 // Each basket or foul is one entry: { t, g (game clock), game, pid, team, pts | foul }.
 function gameStats(pid, game = S.clock.game) {
-  let pts = 0, fouls = 0;
-  for (const e of S.scores) if (e.pid === pid && e.game === game) { pts += e.pts || 0; fouls += e.foul || 0; }
-  return { pts, fouls };
+  let pts = 0, fouls = 0, fouledOn = 0;
+  for (const e of S.scores) if (e.pid === pid && e.game === game) { pts += e.pts || 0; fouls += e.foul || 0; fouledOn += e.fouledOn || 0; }
+  return { pts, fouls, fouledOn };
 }
 function dayStats(pid) {
-  let pts = 0, fouls = 0;
-  for (const e of S.scores) if (e.pid === pid) { pts += e.pts || 0; fouls += e.foul || 0; }
-  return { pts, fouls };
+  let pts = 0, fouls = 0, fouledOn = 0;
+  for (const e of S.scores) if (e.pid === pid) { pts += e.pts || 0; fouls += e.foul || 0; fouledOn += e.fouledOn || 0; }
+  return { pts, fouls, fouledOn };
 }
 function teamScore(team, game = S.clock.game) {
   return S.scores.reduce((a, e) => a + (e.game === game && (e.team || "none") === team ? e.pts || 0 : 0), 0);
 }
 const fouledOut = (p) => S.settings.foulLimit > 0 && gameStats(p.id).fouls >= S.settings.foulLimit;
 const jn = (p) => (p.num !== undefined && p.num !== "" && p.num !== null ? `<span class="jn">#${esc(p.num)}</span>` : "");
-function addScore(p, kind) {
+const ptsLabel = (n) => (n === 1 ? "+1 free throw" : `+${n}`);
+const evText = (e) => e.foul ? `foul${e.opp ? " on #" + e.opp : ""}` : e.fouledOn ? `fouled${e.opp ? " by #" + e.opp : ""}` : ptsLabel(e.pts);
+// kind: 1 | 2 | 3 | "foul" (she fouled) | "fouledOn" (she was fouled). opp: the other team's jersey number.
+function addScore(p, kind, opp) {
   snapshot();
   const e = { t: Date.now(), g: liveGame(), game: S.clock.game, pid: p.id, team: p.team || null };
-  if (kind === "foul") e.foul = 1; else e.pts = kind;
+  if (kind === "foul") e.foul = 1; else if (kind === "fouledOn") e.fouledOn = 1; else e.pts = kind;
+  if (opp) e.opp = String(opp);
   S.scores.push(e);
   const gs = gameStats(p.id);
-  addLog(kind === "foul" ? `${p.name} foul (${gs.fouls})` : `${p.name} +${kind} (${gs.pts} pts)`);
-  save(); render();
-  if (kind === "foul" && fouledOut(p)) toast(`${p.name} has ${gs.fouls} fouls — fouled out`);
-  else toast(kind === "foul" ? `${p.name}: ${gs.fouls} ${gs.fouls === 1 ? "foul" : "fouls"}` : `${p.name} +${kind} → ${gs.pts} pts`);
+  const o = opp ? ` #${opp}` : "";
+  const msg = kind === "foul" ? `${p.name} fouled${o || " an opponent"} (${gs.fouls} ${gs.fouls === 1 ? "foul" : "fouls"})`
+    : kind === "fouledOn" ? `${p.name} was fouled${o ? " by" + o : ""}`
+    : `${p.name} ${ptsLabel(kind)} (${gs.pts} pts)`;
+  addLog(msg); save(); render();
+  toast(kind === "foul" && fouledOut(p) ? `${p.name} has ${gs.fouls} fouls — fouled out` : msg);
 }
 function takeBack(p) {
   for (let i = S.scores.length - 1; i >= 0; i--) {
     const e = S.scores[i];
     if (e.pid === p.id && e.game === S.clock.game) {
       snapshot(); S.scores.splice(i, 1);
-      addLog(`${p.name}: took back ${e.foul ? "a foul" : "+" + e.pts}`); save(); render();
-      toast(`Took back ${e.foul ? "foul" : "+" + e.pts} for ${p.name}`); return;
+      addLog(`${p.name}: took back ${evText(e)}`); save(); render();
+      toast(`Took back ${evText(e)} for ${p.name}`); return;
     }
   }
   toast(`Nothing to take back for ${p.name} this game`);
 }
-function openPad(p) {
-  const gs = gameStats(p.id);
-  $("sheetBox").innerHTML = `<div class="ttl">${jn(p)}${esc(p.name)} <span class="hint">· ${gs.pts} pts · ${gs.fouls} fouls this game</span></div>
-    <div class="pad">
-      <button class="pts" data-score="1" data-pid="${p.id}">+1</button>
+function sheet(html) { $("sheetBox").innerHTML = html; $("sheet").classList.remove("hidden"); }
+// Tap a player: score, foul, sub, more.
+function openActions(p) {
+  if (!p) return;
+  const gs = gameStats(p.id), inNow = p.status === "court";
+  const last = [...S.scores].reverse().find((e) => e.pid === p.id && e.game === S.clock.game);
+  const status = p.status === "sitout" ? (p.reason || "Sitting out") : inNow ? "IN" : "OUT";
+  sheet(`<div class="ttl">${jn(p)}${esc(p.name)} <span class="st ${inNow ? "in" : p.status === "sitout" ? "hurt" : "out"}">${esc(status)}</span>
+      <div class="hint" style="font-weight:600;margin-top:4px">${gs.pts} pts · ${gs.fouls} ${gs.fouls === 1 ? "foul" : "fouls"} · fouled ${gs.fouledOn}× this game</div></div>
+    <div class="padlbl">Score</div>
+    <div class="pad3">
+      <button class="pts" data-score="1" data-pid="${p.id}">+1<small>free throw</small></button>
       <button class="pts" data-score="2" data-pid="${p.id}">+2</button>
       <button class="pts" data-score="3" data-pid="${p.id}">+3</button>
-      <button class="foul" data-score="foul" data-pid="${p.id}">Foul</button>
     </div>
-    <button data-takeback="${p.id}">↩ Take back the last one</button>
+    <div class="padlbl">Foul</div>
+    <div class="pad">
+      <button class="foul" data-foulkind="foul" data-pid="${p.id}">${esc(p.name)} fouled<small>foul by her</small></button>
+      <button class="fouled" data-foulkind="fouledOn" data-pid="${p.id}">${esc(p.name)} was fouled<small>foul on her</small></button>
+    </div>
+    ${p.status !== "sitout" ? `<div class="padlbl">Sub</div>
+    <button class="subbtn" data-subpick="${p.id}">${inNow ? `⇄ Take ${esc(p.name)} out — pick who goes in` : `⇄ Put ${esc(p.name)} in — pick who comes out`}</button>` : ""}
+    ${last ? `<button data-takeback="${p.id}">↩ Take back last: ${esc(evText(last))}</button>` : ""}
     <button data-menu="${p.id}">⋯ More: hurt, sit out, change team, name or number</button>
-    <button data-sheet="cancel">Close</button>`;
-  $("sheet").classList.remove("hidden");
+    <button data-sheet="cancel">Close</button>`);
 }
+// Opponent number keypad for a foul.
+let oppBuf = "";
+function openOppPad(p, kind) {
+  oppBuf = "";
+  const draw = () => sheet(`<div class="ttl">${kind === "foul" ? `${esc(p.name)} fouled…` : `${esc(p.name)} was fouled by…`}
+      <div class="hint" style="font-weight:600;margin-top:4px">Other team's jersey number</div></div>
+    <div class="oppnum">#${esc(oppBuf) || "<span class='hint'>__</span>"}</div>
+    <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => `<button data-key="${d}">${d}</button>`).join("")}
+      <button data-key="clr">Clear</button><button data-key="0">0</button><button data-key="del">⌫</button></div>
+    <button class="primary" data-oppsave="${kind}" data-pid="${p.id}">Save${oppBuf ? " #" + esc(oppBuf) : ""}</button>
+    <button data-oppsave="${kind}" data-pid="${p.id}" data-nonum="1">Don't know the number — save foul</button>
+    <button data-sheet="cancel">Cancel</button>`);
+  openOppPad.redraw = draw; draw();
+}
+// Sub from the player's menu: choose the teammate to swap with.
+function openSubPick(p) {
+  const g = teamsOn() ? tk(p) : null, now = Date.now();
+  const sugIds = new Set(suggest(now, g).flatMap((x) => [x.in.id, x.out && x.out.id]));
+  if (p.status === "court") {
+    const opts = bench(g).sort((a, b) => live(a, "playMs", now) - live(b, "playMs", now));
+    sheet(`<div class="ttl">Take ${esc(p.name)} out — who goes in?</div>
+      ${opts.length ? opts.map((o) => `<button class="pick" data-subwith="${o.id}" data-pid="${p.id}" ${fouledOut(o) ? "disabled" : ""}>${jn(o)}<b>${esc(o.name)}</b> <span class="hint">played ${fmt(live(o, "playMs", now))}${sugIds.has(o.id) ? " · suggested" : ""}${fouledOut(o) ? " · fouled out" : ""}</span></button>`).join("")
+        : `<p>Nobody is waiting on this team.</p>`}
+      <button data-takeoff="${p.id}">Just take ${esc(p.name)} off (leave the spot open)</button>
+      <button data-sheet="cancel">Cancel</button>`);
+  } else {
+    const opts = court(g).sort((a, b) => live(b, "playMs", now) - live(a, "playMs", now));
+    const open = court(g).length < S.settings.courtSize;
+    sheet(`<div class="ttl">Put ${esc(p.name)} in — who comes out?</div>
+      ${open ? `<button class="primary" data-subwith="" data-pid="${p.id}">Put ${esc(p.name)} in the open spot</button>` : ""}
+      ${opts.map((o) => `<button class="pick" data-subwith="${o.id}" data-pid="${p.id}">${jn(o)}<b>${esc(o.name)}</b> <span class="hint">played ${fmt(live(o, "playMs", now))}${sugIds.has(o.id) ? " · suggested" : ""}</span></button>`).join("")}
+      <button data-sheet="cancel">Cancel</button>`);
+  }
+}
+function openPad(p) { openActions(p); }
 
 // ---------- actions ----------
 function putIn(p, now) {
@@ -761,7 +829,7 @@ function setPresent(p, here) {
 }
 function tapCard(id) {
   const p = byId(id); if (!p) return;
-  if (p.status === "sitout") return openMenu(p);
+  return openActions(p);
   if (selected === id) { selected = null; return render(); }
   const sel = selected && byId(selected);
   if (sel && sel.status !== p.status && sel.status !== "sitout" && p.status !== "sitout" && tk(sel) === tk(p)) {
@@ -849,9 +917,9 @@ function tile(p, sugMap, fair, now) {
   return `<div class="${cls.join(" ")}" data-card="${p.id}">
     <div class="l1">${jn(p)}<span class="nm">${esc(p.name)}</span>${st}</div>
     <div class="l2"><span class="big" data-live="${p.id}:playMs">${fmt(play)}</span><span class="pct" data-fair="${p.id}">${fp == null ? "—" : fp + "%"}</span>
-      <span class="btns"><button class="plus" data-pad="${p.id}" aria-label="Points, fouls and options for ${esc(p.name)}">＋</button></span></div>
-    <div class="sm">${nowTxt} · <b>${p.ins || 0}</b> in <b>${p.outs || 0}</b> out</div>
-    <div class="sm"><b>${gs.pts}</b> pts · <span class="${fo ? "fout" : lim > 0 && gs.fouls >= lim - 1 ? "f4" : ""}"><b>${gs.fouls}</b> ${gs.fouls === 1 ? "foul" : "fouls"}</span> · wait <b data-live="${p.id}:benchMs">${fmt(live(p, "benchMs", now))}</b></div>
+</div>
+    <div class="sm">${nowTxt} · <b>${p.ins || 0}</b> in <b>${p.outs || 0}</b> out · wait <b data-live="${p.id}:benchMs">${fmt(live(p, "benchMs", now))}</b></div>
+    <div class="sm"><b>${gs.pts}</b> pts · <span class="${fo ? "fout" : lim > 0 && gs.fouls >= lim - 1 ? "f4" : ""}"><b>${gs.fouls}</b> ${gs.fouls === 1 ? "foul" : "fouls"}</span> · fouled <b>${gs.fouledOn}</b>×</div>
     <div class="for">${forTxt}</div>
   </div>`;
 }
@@ -918,7 +986,7 @@ function render() {
   const onB = bench(g).sort((a, b) => live(a, "playMs", now) - live(b, "playMs", now));
   const everyone = S.players.filter((p) => (p.status === "court" || p.status === "bench" || p.status === "sitout") && inG(p, g)).sort(posOrder);
   $("courtArea").innerHTML = everyone.length ? `
-    <div class="gridhead"><span><b>${onC.length}/${st.courtSize}</b> in · <b>${onB.length}</b> out${selected ? ` · <b style="color:#fff">now tap who to swap with</b>` : ""}</span>${g ? `<span>even share ${fmt(fair)}</span>` : ""}</div>
+    <div class="gridhead"><span><b>${onC.length}/${st.courtSize}</b> in · <b>${onB.length}</b> out · <b style="color:var(--accent)">tap a player to score, foul or sub</b></span></div>
     <div class="tiles">${everyone.map((p) => tile(p, sugMap, fair, now)).join("")}</div>`
     : `<div class="empty">${present().length ? "No players here on this team." : "Add players on the Players tab."}</div>`;
   // players here without a team (when teams are in use): quick pick
@@ -986,9 +1054,9 @@ function renderStats(now = Date.now()) {
     const play = live(p, "playMs", now), fair = fairShare(now, teamsOn() ? tk(p) : null);
     const ds = dayStats(p.id);
     return `<tr><td>${esc(p.num || "")}</td><td>${esc(p.name)}${p.status === "court" ? " ●" : p.status === "away" ? " <span class='hint'>(left)</span>" : p.status === "sitout" ? ` <span class='hint'>(${esc((p.reason || "sitting out").toLowerCase())})</span>` : ""}</td>
-      <td>${p.team ? `<span class="tchip ${p.team}" style="margin:0">${TEAMS[p.team]}</span>` : ""}</td><td><b>${ds.pts}</b></td><td>${ds.fouls}</td><td>${fmt(play)}</td><td>${fair ? Math.round((play / fair) * 100) + "%" : "—"}</td>
+      <td>${p.team ? `<span class="tchip ${p.team}" style="margin:0">${TEAMS[p.team]}</span>` : ""}</td><td><b>${ds.pts}</b></td><td>${ds.fouls}</td><td>${ds.fouledOn}</td><td>${fmt(play)}</td><td>${fair ? Math.round((play / fair) * 100) + "%" : "—"}</td>
       <td>${p.ins || 0}</td><td>${p.outs || 0}</td><td>${fmt(live(p, "benchMs", now))}</td></tr>`;
-  }).join("") : `<tr><td colspan="10" class="hint">No playing time yet.</td></tr>`;
+  }).join("") : `<tr><td colspan="11" class="hint">No playing time yet.</td></tr>`;
   const realSubs = S.subs.filter((x) => x.g > 0 || x.outName);
   $("subsAll").innerHTML = realSubs.length ? realSubs.slice().reverse().map(subRow).join("") : `<div class="empty">No subs yet.</div>`;
   const pairs = new Map();
@@ -1062,9 +1130,9 @@ $("shareBtn").onclick = async () => {
 };
 $("csvBtn").onclick = () => {
   const now = Date.now();
-  const lines = [["Number", "Player", "Team", "Points", "Fouls", "Played (min)", "Waited (min)", "Times in", "Times out", "Status"].join(",")];
+  const lines = [["Number", "Player", "Team", "Points", "Fouls", "Fouled", "Played (min)", "Waited (min)", "Times in", "Times out", "Status"].join(",")];
   for (const p of S.players) if (p.status !== "away" || p.playMs || p.benchMs)
-    lines.push([`"${String(p.num || "").replace(/"/g, '""')}"`, `"${p.name.replace(/"/g, '""')}"`, p.team || "", dayStats(p.id).pts, dayStats(p.id).fouls, (live(p, "playMs", now) / 60000).toFixed(1), (live(p, "benchMs", now) / 60000).toFixed(1), p.ins || 0, p.outs || 0, p.status].join(","));
+    lines.push([`"${String(p.num || "").replace(/"/g, '""')}"`, `"${p.name.replace(/"/g, '""')}"`, p.team || "", dayStats(p.id).pts, dayStats(p.id).fouls, dayStats(p.id).fouledOn, (live(p, "playMs", now) / 60000).toFixed(1), (live(p, "benchMs", now) / 60000).toFixed(1), p.ins || 0, p.outs || 0, p.status].join(","));
   if (IN_CLAUDE) return copyText(lines.join("\n"), "CSV copied — paste it into a spreadsheet.");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
@@ -1091,7 +1159,21 @@ document.body.addEventListener("click", (e) => {
     return setStatus(p, k);
   }
   const pad = t.closest("[data-pad]"); if (pad) return openPad(byId(pad.dataset.pad));
-  const sc = t.closest("[data-score]"); if (sc) { closeMenu(); const v = sc.dataset.score; return addScore(byId(sc.dataset.pid), v === "foul" ? "foul" : +v); }
+  const sc = t.closest("[data-score]"); if (sc) { closeMenu(); return addScore(byId(sc.dataset.pid), +sc.dataset.score); }
+  const fk = t.closest("[data-foulkind]"); if (fk) return openOppPad(byId(fk.dataset.pid), fk.dataset.foulkind);
+  const key = t.closest("[data-key]");
+  if (key) { const k = key.dataset.key; if (k === "del") oppBuf = oppBuf.slice(0, -1); else if (k === "clr") oppBuf = ""; else if (oppBuf.length < 3) oppBuf += k; openOppPad.redraw && openOppPad.redraw(); return; }
+  const os = t.closest("[data-oppsave]"); if (os) { closeMenu(); return addScore(byId(os.dataset.pid), os.dataset.oppsave, os.dataset.nonum ? "" : oppBuf); }
+  const sp = t.closest("[data-subpick]"); if (sp) return openSubPick(byId(sp.dataset.subpick));
+  const sw = t.closest("[data-subwith]");
+  if (sw) {
+    closeMenu(); const p = byId(sw.dataset.pid), o = sw.dataset.subwith ? byId(sw.dataset.subwith) : null;
+    if (!p) return;
+    if (p.status === "court") return o && doSubs([{ out: p, in: o }]);
+    return doSubs([{ out: o, in: p }]);
+  }
+  const tf = t.closest("[data-takeoff]");
+  if (tf) { closeMenu(); const p = byId(tf.dataset.takeoff); if (!p) return; snapshot(); const now = Date.now(); settle(now); S.openSpots.push({ id: p.id, name: p.name, team: p.team || null, stint: p.stintMs, why: "Taken off" }); takeOut(p, now); p.outFor = null; p.outForName = null; addLog(`${p.name} out`); save(); render(); return; }
   const tb = t.closest("[data-takeback]"); if (tb) { closeMenu(); return takeBack(byId(tb.dataset.takeback)); }
   const stb = t.closest("[data-setteam]"); if (stb) return moveTeam(byId(stb.dataset.pid), stb.dataset.setteam);
   const ap = t.closest("[data-apply]"); if (ap) return doSubs(suggest(Date.now(), ap.dataset.apply || null));
