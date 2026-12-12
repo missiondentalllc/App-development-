@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14161a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Court Rotation">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<title>Court Rotation</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1e2127; --panel2: #262a31; --line: #343943;
+    --text: #eef0f3; --muted: #9aa3af; --accent: #f28c28; --green: #35c27a;
+    --red: #ef5a5a; --blue: #4ea1ff; --yellow: #f5c542;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { padding: env(safe-area-inset-top) 0 calc(72px + env(safe-area-inset-bottom)); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg);
+    padding: 10px 14px 8px; border-bottom: 1px solid var(--line); }
+  .clockrow { display: flex; align-items: center; gap: 10px; }
+  .clock { font-variant-numeric: tabular-nums; font-size: 40px; font-weight: 700; letter-spacing: 1px; }
+  .clock.paused { color: var(--muted); }
+  .clockmeta { font-size: 13px; color: var(--muted); }
+  .grow { flex: 1; }
+  main { padding: 12px 14px; max-width: 900px; margin: 0 auto; }
+  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+    margin: 18px 0 8px; display: flex; align-items: center; gap: 8px; }
+  h2 .count { background: var(--panel2); color: var(--text); border-radius: 10px; padding: 1px 8px; font-size: 13px; }
+  button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 12px; padding: 10px 14px; cursor: pointer; }
+  button:active { transform: scale(.98); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #1a1205; font-weight: 700; }
+  button.go { background: var(--green); border-color: var(--green); color: #06210f; font-weight: 700; }
+  button.danger { color: var(--red); }
+  button.small { padding: 6px 10px; font-size: 14px; border-radius: 10px; }
+  button:disabled { opacity: .4; }
+  .bigbtn { font-size: 18px; padding: 12px 18px; min-width: 110px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .card { background: var(--panel); border: 2px solid var(--line); border-radius: 14px; padding: 10px 12px;
+    user-select: none; cursor: pointer; position: relative; }
+  .card .name { font-weight: 700; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 22px; }
+  .card .stat { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .card .stat b { color: var(--text); font-weight: 600; }
+  .card.court { border-color: #2d5a43; }
+  .card.selected { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue) inset; }
+  .card.sugout { border-color: var(--red); }
+  .card.sugin { border-color: var(--green); }
+  .card .tag { position: absolute; top: 8px; right: 10px; font-size: 13px; font-weight: 700; }
+  .card.sugout .tag { color: var(--red); } .card.sugin .tag { color: var(--green); }
+  .bar { height: 5px; background: var(--panel2); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--green); }
+  .bar > i.over { background: var(--accent); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  .sug { display: flex; flex-direction: column; gap: 6px; }
+  .sugrow { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+  .sugrow .out { color: var(--red); font-weight: 700; } .sugrow .in { color: var(--green); font-weight: 700; }
+  .banner { background: #3a2a10; border: 1px solid var(--accent); color: var(--yellow); border-radius: 12px;
+    padding: 10px 12px; margin-bottom: 10px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+  .hint { color: var(--muted); font-size: 13px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input[type=text], input[type=number], textarea { font: inherit; color: var(--text); background: var(--panel2);
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  textarea { width: 100%; min-height: 70px; resize: vertical; }
+  .list { display: flex; flex-direction: column; gap: 6px; }
+  .li { display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 8px 10px; }
+  .li .nm { flex: 1; font-weight: 600; }
+  .toggle { min-width: 92px; }
+  .toggle.on { background: var(--green); border-color: var(--green); color: #06210f; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+  th, td { text-align: right; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+  .log { font-size: 14px; }
+  .log div { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .log .t { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 8px; }
+  nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--panel);
+    border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 6; }
+  nav button { flex: 1; border: 0; border-radius: 0; background: transparent; padding: 14px 4px; color: var(--muted); font-weight: 600; }
+  nav button.active { color: var(--accent); }
+  .settings label { display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .settings input[type=number] { width: 80px; text-align: center; }
+  .empty { color: var(--muted); padding: 14px; text-align: center; border: 1px dashed var(--line); border-radius: 12px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="clockrow">
+    <div>
+      <div id="clock" class="clock paused">0:00</div>
+      <div id="clockmeta" class="clockmeta">Game 1 · not started</div>
+    </div>
+    <div class="grow"></div>
+    <button id="startBtn" class="go bigbtn">Start</button>
+  </div>
+</header>
+
+<main>
+  <!-- COURT -->
+  <section id="tab-court">
+    <div id="subBanner" class="banner hidden"><span class="grow">⏰ Time to sub</span><button class="small" data-act="dismissSub">Later</button></div>
+
+    <div class="panel">
+      <div class="row" style="justify-content:space-between">
+        <strong>Suggested subs</strong>
+        <span class="hint" id="fairHint"></span>
+      </div>
+      <div id="sugList" class="sug" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:10px">
+        <button id="applySug" class="primary">Make these subs</button>
+        <button id="undoBtn" class="small">Undo</button>
+      </div>
+    </div>
+
+    <h2>On court <span class="count" id="courtCount">0/5</span></h2>
+    <div id="courtGrid" class="grid"></div>
+
+    <h2>Waiting <span class="count" id="benchCount">0</span></h2>
+    <div id="benchGrid" class="grid"></div>
+    <p class="hint">Tap a player on court and a player waiting to swap them by hand. Tap a waiting player when there is an open spot to put them in.</p>
+  </section>
+
+  <!-- ROSTER -->
+  <section id="tab-roster" class="hidden">
+    <h2>Add players</h2>
+    <textarea id="addNames" placeholder="Type names — one per line or separated by commas"></textarea>
+    <div class="row" style="margin-top:8px"><button id="addBtn" class="primary">Add</button>
+      <span class="hint">New players are marked here today.</span></div>
+
+    <h2>Who's here today <span class="count" id="presentCount">0</span></h2>
+    <div class="row" style="margin-bottom:8px">
+      <button class="small" data-act="allHere">Everyone here</button>
+      <button class="small" data-act="noneHere">Nobody here</button>
+    </div>
+    <div id="rosterList" class="list"></div>
+  </section>
+
+  <!-- STATS -->
+  <section id="tab-stats" class="hidden">
+    <h2>Playing time today</h2>
+    <div class="panel" style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Player</th><th>Played</th><th>Fair %</th><th>In</th><th>Out</th><th>Waited</th></tr></thead>
+        <tbody id="statsBody"></tbody>
+      </table>
+    </div>
+    <p class="hint">“Fair %” compares each player's time with an even share of court time among the players who have been here. 100% = exactly even.</p>
+    <div class="row">
+      <button id="shareBtn">Share summary</button>
+      <button id="csvBtn">Download CSV</button>
+    </div>
+
+    <h2>Game log</h2>
+    <div id="log" class="log panel"></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="tab-settings" class="hidden">
+    <h2>Settings</h2>
+    <div class="panel settings">
+      <label>Players on court <input type="number" id="setCourt" min="1" max="12"></label>
+      <label>Sub reminder every (minutes, 0 = off) <input type="number" id="setEvery" min="0" max="60" step="0.5"></label>
+      <label>Keep a player in at least (minutes) <input type="number" id="setMinStint" min="0" max="30" step="0.5"></label>
+      <label>Most subs at one time (0 = no limit) <input type="number" id="setMaxSubs" min="0" max="12"></label>
+      <label>Beep + vibrate at sub time <input type="checkbox" id="setAlert" style="width:24px;height:24px"></label>
+    </div>
+
+    <h2>Game</h2>
+    <div class="row">
+      <button id="endGameBtn">End game &amp; start next</button>
+    </div>
+    <p class="hint">Ending a game resets the game clock. Playing time keeps adding up for the whole day.</p>
+
+    <h2>New day</h2>
+    <div class="row">
+      <button id="newDayBtn" class="danger">Clear today's times</button>
+    </div>
+    <p class="hint">Keeps your player names, clears all times, counts and the log, and marks everyone not here.</p>
+
+    <h2>About</h2>
+    <p class="hint">Works without internet once loaded. Everything is saved on this device only, after every tap — reloading or closing the page does not lose anything, and the clock keeps running while the page is closed.</p>
+    <p class="hint" id="offlineStatus"></p>
+  </section>
+</main>
+
+<nav>
+  <button data-tab="court" class="active">Court</button>
+  <button data-tab="roster">Players</button>
+  <button data-tab="stats">Stats</button>
+  <button data-tab="settings">Settings</button>
+</nav>
+
+<script>
+"use strict";
+const KEY = "courtRotation.v1";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// ---------- state ----------
+function freshState() {
+  return {
+    settings: { courtSize: 5, subEveryMin: 4, minStintMin: 2, maxSubs: 0, alert: true },
+    players: [],
+    clock: { running: false, last: null, gameMs: 0, game: 1, startedAt: null, lastSubGameMs: 0, snoozeGameMs: null },
+    log: [],
+    seq: 1,
+  };
+}
+let S = load();
+let undoStack = [];
+let selected = null; // player id
+let tab = "court";
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const s = JSON.parse(raw), f = freshState();
+      s.settings = Object.assign(f.settings, s.settings || {});
+      s.clock = Object.assign(f.clock, s.clock || {});
+      s.players = s.players || []; s.log = s.log || []; s.seq = s.seq || 1;
+      return s;
+    }
+  } catch (e) { console.warn(e); }
+  return freshState();
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { console.warn(e); } }
+function snapshot() { undoStack.push(JSON.stringify(S)); if (undoStack.length > 30) undoStack.shift(); }
+
+// Move all running time into the stored totals.
+function settle(now = Date.now()) {
+  const c = S.clock;
+  if (c.running && c.last != null) {
+    const d = Math.max(0, now - c.last);
+    c.gameMs += d;
+    for (const p of S.players) {
+      if (p.status === "court") { p.playMs += d; p.stintMs += d; }
+      else if (p.status === "bench") { p.benchMs += d; p.waitMs += d; }
+    }
+  }
+  c.last = now;
+}
+// Live value of a player's field without changing state.
+function live(p, field, now = Date.now()) {
+  const c = S.clock;
+  const d = c.running && c.last != null ? Math.max(0, now - c.last) : 0;
+  const v = p[field] || 0;
+  if (p.status === "court" && (field === "playMs" || field === "stintMs")) return v + d;
+  if (p.status === "bench" && (field === "benchMs" || field === "waitMs")) return v + d;
+  return v;
+}
+function liveGame(now = Date.now()) {
+  const c = S.clock;
+  return c.gameMs + (c.running && c.last != null ? Math.max(0, now - c.last) : 0);
+}
+
+function fmt(ms) {
+  const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+function clockTime(ts) { return new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
+function addLog(text) { S.log.push({ t: Date.now(), g: liveGame(), game: S.clock.game, text }); }
+
+const court = () => S.players.filter((p) => p.status === "court");
+const bench = () => S.players.filter((p) => p.status === "bench");
+const present = () => S.players.filter((p) => p.status !== "away");
+const byId = (id) => S.players.find((p) => p.id === id);
+
+// ---------- the fairness engine ----------
+// Fair share = total court time so far spread evenly over everyone who has been here today.
+function fairShare(now = Date.now()) {
+  const ps = S.players.filter((p) => p.status !== "away" || p.playMs > 0 || p.benchMs > 0);
+  if (!ps.length) return 0;
+  const total = ps.reduce((a, p) => a + live(p, "playMs", now), 0);
+  return total / ps.length;
+}
+
+function suggest(now = Date.now()) {
+  const st = S.settings, out = [];
+  const waiting = bench().sort((a, b) =>
+    live(a, "playMs", now) - live(b, "playMs", now) || live(b, "waitMs", now) - live(a, "waitMs", now));
+  const onCourt = court();
+  const open = Math.max(0, st.courtSize - onCourt.length);
+  // 1) fill open spots with whoever has played least
+  const fills = waiting.slice(0, open).map((p) => ({ out: null, in: p }));
+  const rest = waiting.slice(open);
+  // 2) swap the most-played (who have had their minimum time in) for the least-played waiting
+  const minStint = st.minStintMin * 60000;
+  const eligible = onCourt
+    .filter((p) => live(p, "stintMs", now) >= minStint)
+    .sort((a, b) => live(b, "playMs", now) - live(a, "playMs", now) || live(b, "stintMs", now) - live(a, "stintMs", now));
+  const GAP = 20000; // only swap when it makes things at least 20 seconds more even
+  for (let i = 0; i < Math.min(eligible.length, rest.length); i++) {
+    if (live(eligible[i], "playMs", now) - live(rest[i], "playMs", now) <= GAP) break;
+    out.push({ out: eligible[i], in: rest[i] });
+  }
+  let swaps = out;
+  if (st.maxSubs > 0) swaps = swaps.slice(0, st.maxSubs);
+  return fills.concat(swaps);
+}
+
+// ---------- actions ----------
+function putIn(p, now) {
+  p.status = "court"; p.ins = (p.ins || 0) + 1; p.stintMs = 0; p.waitMs = 0;
+}
+function takeOut(p, now) {
+  p.status = "bench"; p.outs = (p.outs || 0) + 1; p.waitMs = 0;
+}
+function doSubs(pairs) {
+  if (!pairs.length) return;
+  snapshot();
+  const now = Date.now(); settle(now);
+  const parts = [];
+  for (const s of pairs) {
+    if (s.out) takeOut(s.out, now);
+    putIn(s.in, now);
+    parts.push(s.out ? `${s.in.name} in for ${s.out.name}` : `${s.in.name} in`);
+  }
+  addLog(parts.join(" · "));
+  S.clock.lastSubGameMs = S.clock.gameMs; S.clock.snoozeGameMs = null; alerted = false;
+  selected = null;
+  save(); render();
+}
+function toggleClock() {
+  snapshot();
+  const now = Date.now(), c = S.clock;
+  settle(now);
+  if (c.running) { c.running = false; addLog("Clock paused"); releaseWake(); }
+  else {
+    if (!c.startedAt) {
+      c.startedAt = now;
+      addLog(`Game ${c.game} started at ${clockTime(now)} — starters: ${court().map((p) => p.name).join(", ") || "none"}`);
+    } else addLog("Clock resumed");
+    c.running = true; c.last = now; grabWake();
+  }
+  save(); render();
+}
+function endGame() {
+  if (!confirm(`End game ${S.clock.game} and start game ${S.clock.game + 1}? Today's playing time is kept.`)) return;
+  snapshot();
+  const now = Date.now(), c = S.clock;
+  settle(now);
+  addLog(`Game ${c.game} ended — game clock ${fmt(c.gameMs)}`);
+  c.running = false; c.gameMs = 0; c.game += 1; c.startedAt = null; c.lastSubGameMs = 0; c.snoozeGameMs = null;
+  releaseWake(); save(); render();
+}
+function newDay() {
+  if (!confirm("Clear all of today's times, counts and log? Player names are kept.")) return;
+  snapshot();
+  const keep = S.players.map((p) => newPlayer(p.name, p.id));
+  const st = S.settings, seq = S.seq;
+  S = freshState(); S.settings = st; S.players = keep; S.seq = seq;
+  selected = null; releaseWake(); save(); render();
+}
+function newPlayer(name, id) {
+  return { id: id || "p" + S.seq++, name, status: "away", playMs: 0, benchMs: 0, stintMs: 0, waitMs: 0, ins: 0, outs: 0 };
+}
+function addPlayers(text) {
+  const names = text.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+  if (!names.length) return;
+  snapshot();
+  const now = Date.now(); settle(now);
+  for (const n of names) {
+    let p = S.players.find((x) => x.name.toLowerCase() === n.toLowerCase());
+    if (!p) { p = newPlayer(n); S.players.push(p); }
+    if (p.status === "away") { p.status = "bench"; p.waitMs = 0; addLog(`${p.name} arrived`); }
+  }
+  save(); render();
+}
+function setPresent(p, here) {
+  snapshot();
+  const now = Date.now(); settle(now);
+  if (here && p.status === "away") { p.status = "bench"; p.waitMs = 0; addLog(`${p.name} arrived`); }
+  else if (!here && p.status !== "away") {
+    if (p.status === "court") p.outs = (p.outs || 0) + 1;
+    p.status = "away"; addLog(`${p.name} left`);
+    if (selected === p.id) selected = null;
+  }
+  save(); render();
+}
+function tapCard(id) {
+  const p = byId(id); if (!p) return;
+  if (selected === id) { selected = null; return render(); }
+  const sel = selected && byId(selected);
+  if (sel && sel.status !== p.status) {
+    const o = sel.status === "court" ? sel : p, i = sel.status === "bench" ? sel : p;
+    return doSubs([{ out: o, in: i }]);
+  }
+  if (p.status === "bench" && court().length < S.settings.courtSize && !sel) return doSubs([{ out: null, in: p }]);
+  if (p.status === "court" && !sel && bench().length === 0) {
+    if (confirm(`Take ${p.name} off the court?`)) {
+      snapshot(); const now = Date.now(); settle(now); takeOut(p, now); addLog(`${p.name} out`); save(); render();
+    }
+    return;
+  }
+  selected = id; render();
+}
+function undo() {
+  if (!undoStack.length) return;
+  S = JSON.parse(undoStack.pop());
+  if (S.clock.running) grabWake(); else releaseWake();
+  selected = null; save(); render();
+}
+
+// ---------- alerts / wake lock ----------
+let alerted = false, wake = null;
+async function grabWake() { try { if ("wakeLock" in navigator && !wake) wake = await navigator.wakeLock.request("screen"); wake && wake.addEventListener("release", () => (wake = null)); } catch (e) {} }
+function releaseWake() { try { wake && wake.release(); } catch (e) {} wake = null; }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.clock.running) grabWake(); });
+let actx = null;
+function beep() {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.25].forEach((t) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(actx.destination);
+      g.gain.setValueAtTime(0.25, actx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + t + 0.2);
+      o.start(actx.currentTime + t); o.stop(actx.currentTime + t + 0.22);
+    });
+  } catch (e) {}
+  try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
+}
+function subDue(now) {
+  const st = S.settings, c = S.clock;
+  if (!st.subEveryMin || !c.startedAt) return false;
+  const base = c.snoozeGameMs != null ? c.snoozeGameMs : c.lastSubGameMs;
+  return liveGame(now) - base >= st.subEveryMin * 60000 && bench().length > 0;
+}
+
+// ---------- rendering ----------
+function card(p, sugMap, fair, now) {
+  const play = live(p, "playMs", now);
+  const pct = fair > 0 ? Math.min(100, (play / fair) * 50) : 0; // half bar = fair share
+  const cls = ["card", p.status];
+  const sg = sugMap.get(p.id);
+  if (sg) cls.push(sg === "out" ? "sugout" : "sugin");
+  if (selected === p.id) cls.push("selected");
+  const second = p.status === "court"
+    ? `in now <b data-live="${p.id}:stintMs">${fmt(live(p, "stintMs", now))}</b>`
+    : `waiting <b data-live="${p.id}:waitMs">${fmt(live(p, "waitMs", now))}</b>`;
+  return `<div class="${cls.join(" ")}" data-card="${p.id}">
+    <div class="name">${esc(p.name)}</div>${sg ? `<span class="tag">${sg === "out" ? "OUT ↓" : "IN ↑"}</span>` : ""}
+    <div class="stat">played <b data-live="${p.id}:playMs">${fmt(play)}</b></div>
+    <div class="stat">${second}</div>
+    <div class="bar"><i data-bar="${p.id}" class="${play > fair * 1.15 ? "over" : ""}" style="width:${pct}%"></i></div>
+  </div>`;
+}
+
+function render() {
+  const now = Date.now(), c = S.clock, st = S.settings;
+  // header
+  $("startBtn").textContent = c.running ? "Pause" : c.startedAt ? "Resume" : "Start";
+  $("startBtn").className = (c.running ? "primary" : "go") + " bigbtn";
+  $("clock").classList.toggle("paused", !c.running);
+  // tabs
+  for (const t of ["court", "roster", "stats", "settings"]) $("tab-" + t).classList.toggle("hidden", t !== tab);
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+
+  // court tab
+  const sug = suggest(now), sugMap = new Map();
+  for (const s of sug) { if (s.out) sugMap.set(s.out.id, "out"); sugMap.set(s.in.id, "in"); }
+  const fair = fairShare(now);
+  const onC = court().sort((a, b) => live(b, "playMs", now) - live(a, "playMs", now));
+  const onB = bench().sort((a, b) => live(a, "playMs", now) - live(b, "playMs", now));
+  $("courtCount").textContent = `${onC.length}/${st.courtSize}`;
+  $("benchCount").textContent = onB.length;
+  $("courtGrid").innerHTML = onC.length ? onC.map((p) => card(p, sugMap, fair, now)).join("")
+    : `<div class="empty">Nobody on court yet. Tap “Make these subs” to fill the court.</div>`;
+  $("benchGrid").innerHTML = onB.length ? onB.map((p) => card(p, sugMap, fair, now)).join("")
+    : `<div class="empty">${present().length ? "Nobody waiting." : "Add players on the Players tab."}</div>`;
+  $("sugList").innerHTML = sug.length
+    ? sug.map((s) => `<div class="sugrow">${s.out ? `<span class="out">↓ ${esc(s.out.name)}</span><span class="hint" data-live="${s.out.id}:playMs">${fmt(live(s.out, "playMs", now))}</span><span>→</span>` : `<span class="hint">open spot →</span>`}<span class="in">↑ ${esc(s.in.name)}</span><span class="hint" data-live="${s.in.id}:playMs">${fmt(live(s.in, "playMs", now))}</span></div>`).join("")
+    : `<div class="hint">${present().length ? "Playing time is even — no subs needed right now." : "Add players first."}</div>`;
+  $("applySug").disabled = !sug.length;
+  $("undoBtn").disabled = !undoStack.length;
+  $("fairHint").textContent = present().length ? `even share ≈ ${fmt(fair)}` : "";
+
+  // roster tab
+  const all = S.players.slice().sort((a, b) => a.name.localeCompare(b.name));
+  $("presentCount").textContent = present().length;
+  $("rosterList").innerHTML = all.length ? all.map((p) => `<div class="li">
+      <span class="nm">${esc(p.name)}${p.status === "court" ? ' <span class="hint">· on court</span>' : ""}</span>
+      <button class="toggle small ${p.status !== "away" ? "on" : ""}" data-here="${p.id}">${p.status !== "away" ? "Here" : "Not here"}</button>
+      <button class="small" data-rename="${p.id}">✎</button>
+      <button class="small danger" data-del="${p.id}">✕</button></div>`).join("")
+    : `<div class="empty">No players yet.</div>`;
+
+  // stats tab
+  if (tab === "stats") renderStats(now);
+
+  // settings
+  if (document.activeElement?.tagName !== "INPUT") {
+    $("setCourt").value = st.courtSize; $("setEvery").value = st.subEveryMin;
+    $("setMinStint").value = st.minStintMin; $("setMaxSubs").value = st.maxSubs;
+  }
+  $("setAlert").checked = !!st.alert;
+  tick();
+}
+function renderStats(now = Date.now()) {
+  const fair = fairShare(now);
+  const rows = S.players.filter((p) => p.status !== "away" || p.playMs > 0 || p.benchMs > 0)
+    .sort((a, b) => live(b, "playMs", now) - live(a, "playMs", now));
+  $("statsBody").innerHTML = rows.length ? rows.map((p) => {
+    const play = live(p, "playMs", now);
+    return `<tr><td>${esc(p.name)}${p.status === "court" ? " ●" : p.status === "away" ? " <span class='hint'>(left)</span>" : ""}</td>
+      <td>${fmt(play)}</td><td>${fair ? Math.round((play / fair) * 100) + "%" : "—"}</td>
+      <td>${p.ins || 0}</td><td>${p.outs || 0}</td><td>${fmt(live(p, "benchMs", now))}</td></tr>`;
+  }).join("") : `<tr><td colspan="6" class="hint">No playing time yet.</td></tr>`;
+  $("log").innerHTML = S.log.length ? S.log.slice().reverse().map((e) =>
+    `<div><span class="t">${clockTime(e.t)} · G${e.game} ${fmt(e.g)}</span>${esc(e.text)}</div>`).join("")
+    : `<div class="hint">Nothing yet.</div>`;
+}
+
+let lastSugKey = "";
+function tick() {
+  const now = Date.now(), c = S.clock;
+  $("clock").textContent = fmt(liveGame(now));
+  const meta = [`Game ${c.game}`];
+  if (c.startedAt) meta.push(`started ${clockTime(c.startedAt)}`); else meta.push("not started");
+  if (!c.running && c.startedAt) meta.push("paused");
+  if (c.startedAt && S.settings.subEveryMin && bench().length) {
+    const base = c.snoozeGameMs != null ? c.snoozeGameMs : c.lastSubGameMs;
+    const left = S.settings.subEveryMin * 60000 - (liveGame(now) - base);
+    meta.push(left > 0 ? `next sub ${fmt(left + 999)}` : "sub now");
+  }
+  $("clockmeta").textContent = meta.join(" · ");
+  const fair = fairShare(now);
+  document.querySelectorAll("[data-live]").forEach((el) => {
+    const [id, f] = el.dataset.live.split(":"); const p = byId(id); if (p) el.textContent = fmt(live(p, f, now));
+  });
+  document.querySelectorAll("[data-bar]").forEach((el) => {
+    const p = byId(el.dataset.bar); if (!p) return;
+    const play = live(p, "playMs", now);
+    el.style.width = (fair > 0 ? Math.min(100, (play / fair) * 50) : 0) + "%";
+    el.classList.toggle("over", play > fair * 1.15);
+  });
+  // sub-time banner + alert
+  const due = c.running && subDue(now);
+  $("subBanner").classList.toggle("hidden", !due);
+  if (due && !alerted) { alerted = true; if (S.settings.alert) beep(); }
+  if (!due) alerted = false;
+  // refresh suggestions when they change (time moves the ranking)
+  if (c.running) {
+    const key = suggest(now).map((s) => (s.out ? s.out.id : "-") + ">" + s.in.id).join(",");
+    if (key !== lastSugKey) { lastSugKey = key; if (!document.activeElement || document.activeElement.tagName !== "TEXTAREA") render(); }
+  }
+}
+
+// ---------- events ----------
+document.querySelector("nav").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tab]"); if (!b) return;
+  tab = b.dataset.tab; selected = null; render(); window.scrollTo(0, 0);
+});
+$("startBtn").onclick = toggleClock;
+$("applySug").onclick = () => doSubs(suggest());
+$("undoBtn").onclick = undo;
+$("addBtn").onclick = () => { addPlayers($("addNames").value); $("addNames").value = ""; };
+$("endGameBtn").onclick = endGame;
+$("newDayBtn").onclick = newDay;
+$("shareBtn").onclick = async () => {
+  const text = summaryText();
+  try { if (navigator.share) return await navigator.share({ title: "Court Rotation", text }); } catch (e) { return; }
+  try { await navigator.clipboard.writeText(text); alert("Summary copied."); } catch (e) { prompt("Copy this:", text); }
+};
+$("csvBtn").onclick = () => {
+  const now = Date.now();
+  const lines = [["Player", "Played (min)", "Waited (min)", "Times in", "Times out", "Status"].join(",")];
+  for (const p of S.players) if (p.status !== "away" || p.playMs || p.benchMs)
+    lines.push([`"${p.name.replace(/"/g, '""')}"`, (live(p, "playMs", now) / 60000).toFixed(1), (live(p, "benchMs", now) / 60000).toFixed(1), p.ins || 0, p.outs || 0, p.status].join(","));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+  a.download = `court-rotation-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+};
+function summaryText() {
+  const now = Date.now();
+  const rows = S.players.filter((p) => p.playMs || p.status !== "away")
+    .sort((a, b) => live(b, "playMs", now) - live(a, "playMs", now))
+    .map((p) => `${p.name}: ${fmt(live(p, "playMs", now))} played, in ${p.ins || 0}x`);
+  return `Court Rotation — ${new Date().toLocaleDateString()}\n` + rows.join("\n");
+}
+document.body.addEventListener("click", (e) => {
+  const t = e.target;
+  const cardEl = t.closest("[data-card]"); if (cardEl) return tapCard(cardEl.dataset.card);
+  const here = t.closest("[data-here]");
+  if (here) { const p = byId(here.dataset.here); return setPresent(p, p.status === "away"); }
+  const ren = t.closest("[data-rename]");
+  if (ren) { const p = byId(ren.dataset.rename); const n = prompt("Name", p.name); if (n && n.trim()) { snapshot(); p.name = n.trim(); save(); render(); } return; }
+  const del = t.closest("[data-del]");
+  if (del) { const p = byId(del.dataset.del); if (confirm(`Remove ${p.name} from the list?`)) { snapshot(); settle(); S.players = S.players.filter((x) => x !== p); save(); render(); } return; }
+  const act = t.closest("[data-act]");
+  if (act) {
+    const a = act.dataset.act;
+    if (a === "dismissSub") { S.clock.snoozeGameMs = liveGame() - S.settings.subEveryMin * 60000 + 60000; save(); render(); }
+    if (a === "allHere") { snapshot(); settle(); for (const p of S.players) if (p.status === "away") { p.status = "bench"; p.waitMs = 0; addLog(`${p.name} arrived`); } save(); render(); }
+    if (a === "noneHere") { if (court().length && !confirm("This takes everyone off the court too. Continue?")) return; snapshot(); settle(); for (const p of S.players) p.status = "away"; addLog("Everyone marked not here"); save(); render(); }
+  }
+});
+function bindNum(id, key, min, max) {
+  $(id).addEventListener("change", (e) => {
+    let v = parseFloat(e.target.value); if (isNaN(v)) v = S.settings[key];
+    S.settings[key] = Math.min(max, Math.max(min, v)); save(); render();
+  });
+}
+bindNum("setCourt", "courtSize", 1, 12);
+bindNum("setEvery", "subEveryMin", 0, 60);
+bindNum("setMinStint", "minStintMin", 0, 30);
+bindNum("setMaxSubs", "maxSubs", 0, 12);
+$("setAlert").addEventListener("change", (e) => { S.settings.alert = e.target.checked; if (e.target.checked) beep(); save(); });
+
+setInterval(tick, 500);
+setInterval(() => { if (S.clock.running) save(); }, 10000);
+window.addEventListener("pagehide", save);
+if (S.clock.running) grabWake();
+render();
+
+// ---------- offline ----------
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("sw.js").then(() => {
+    $("offlineStatus").textContent = "✓ Saved for offline use on this device.";
+  }).catch(() => { $("offlineStatus").textContent = "Offline mode not available here."; });
+} else if (location.protocol === "file:") {
+  $("offlineStatus").textContent = "Opened as a file — it already works offline.";
+}
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
+</script>
+</body>
+</html>
