@@ -1,5 +1,5 @@
 // Court Rotation — offline cache. Bump VERSION when any file changes.
-const VERSION = "court-rotation-v19";
+const VERSION = "court-rotation-v20";
 const FILES = ["./", "index.html", "config.js", "sync.js", "manifest.json", "icon-192.png", "icon-512.png"];
 const FB = "https://www.gstatic.com/firebasejs/13.5.0/";
 const FB_FILES = [FB + "firebase-app.js", FB + "firebase-firestore.js"];
@@ -23,6 +23,23 @@ self.addEventListener("fetch", (e) => {
   const url = e.request.url;
   if (e.request.method !== "GET") return;
   if (!url.startsWith(self.location.origin) && !url.startsWith(FB)) return;
+  // The page itself: get the newest copy when online (gives up after 4 s), else use the saved copy.
+  if (e.request.mode === "navigate" || /\/(index\.html)?$/.test(new URL(url).pathname)) {
+    e.respondWith((async () => {
+      const c = await caches.open(VERSION);
+      try {
+        const res = await Promise.race([
+          fetch(url, { cache: "no-store" }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error("slow")), 4000)),
+        ]);
+        if (res && res.ok) { c.put(e.request, res.clone()); c.put("index.html", res.clone()); }
+        return res;
+      } catch (err) {
+        return (await caches.match(e.request, { ignoreSearch: true })) || (await caches.match("index.html")) || Response.error();
+      }
+    })());
+    return;
+  }
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then((hit) => {
       const net = fetch(e.request).then((res) => {
