@@ -206,6 +206,9 @@
   .tile.selected { opacity: 1; box-shadow: 0 0 0 3px #fff; border-color: #fff; }
   .tile.sugout { outline: 3px dashed var(--red); outline-offset: 1px; opacity: 1; }
   .tile.sugin { outline: 3px dashed var(--green); outline-offset: 1px; opacity: 1; }
+  .tile { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+  .tile.holding { transform: scale(.96); transition: transform .4s; }
+  #sheet .pick.best { border-color: var(--green); box-shadow: inset 0 0 0 1px var(--green); }
   .tile .l1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .tile .nm { flex: 1; min-width: 0; font-weight: 800; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile .jn { margin-right: 0; font-size: 13px; padding: 1px 5px; min-width: 26px; }
@@ -284,8 +287,9 @@
       <p>Each row: <b>now</b> = time in (or waiting) this stretch · <b>in / out</b> = times subbed in and out · <b>wait</b> = total time waiting today.</p>
       <p><b>Big number</b> = total time played today. <b>%</b> = share of an even split (100% = even; green = owed time, orange = played the most).</p>
       <p>There is always a <b>next sub</b> ready. <b>Sub now</b> (bottom bar), or tapping the suggested sub under <b>Who's in for who</b>, does the suggested swaps: red <b>OUT</b> comes off, green <b>IN</b> goes on.</p>
-      <p><b>Tap any player</b> for score (+1 free throw, +2, +3), fouls (she fouled / she was fouled, with the other team's number) and subs. The team score is under the clock. At the foul limit (Settings) a player is fouled out and won't be suggested to go in.</p>
-      <p>Players stay in the same spot (by number). <b>IN</b> = on court, <b>OUT</b> = waiting. To sub by hand, tap a player, then <b>Sub</b>, then pick the teammate — their IN/OUT labels switch and each shows who they went in or out for. Tap <b>⋯</b> if a player is hurt, sitting out, leaving, or changing team.</p>
+      <p><b>Tap a player</b> to sub: you get the list of teammates who can swap with her, with their time played. The best pick is outlined in green.</p>
+      <p><b>Tap and hold a player</b> (half a second) for points (+1 free throw, +2, +3), fouls (she fouled / she was fouled, with the other team's number), hurt, sitting out, leaving, or changing team. At the foul limit (Settings) a player is fouled out and won't be suggested to go in.</p>
+      <p>Players stay in the same spot (by number). <b>IN</b> = on court, <b>OUT</b> = waiting. Each shows who they went in or out for.</p>
     </details>
   </section>
 
@@ -682,18 +686,24 @@ function openSubPick(p) {
   const g = teamsOn() ? tk(p) : null, now = Date.now();
   const sugIds = new Set(suggest(now, g).flatMap((x) => [x.in.id, x.out && x.out.id]));
   if (p.status === "court") {
-    const opts = bench(g).sort((a, b) => live(a, "playMs", now) - live(b, "playMs", now));
-    sheet(`<div class="ttl">Take ${esc(p.name)} out — who goes in?</div>
-      ${opts.length ? opts.map((o) => `<button class="pick" data-subwith="${o.id}" data-pid="${p.id}" ${fouledOut(o) ? "disabled" : ""}>${jn(o)}<b>${esc(o.name)}</b> <span class="hint">played ${fmt(live(o, "playMs", now))}${sugIds.has(o.id) ? " · suggested" : ""}${fouledOut(o) ? " · fouled out" : ""}</span></button>`).join("")
+    const sugIn = suggest(now, g).find((x) => x.out && x.out.id === p.id);
+    const opts = bench(g).filter((o) => !fouledOut(o)).sort((a, b) =>
+      (sugIn && b.id === sugIn.in.id) - (sugIn && a.id === sugIn.in.id) || live(a, "playMs", now) - live(b, "playMs", now));
+    sheet(`<div class="ttl">Sub ${esc(p.name)} out — who goes in?</div>
+      <p class="hint" style="margin:0 0 8px">${esc(p.name)} has played ${fmt(live(p, "playMs", now))} (in ${fmt(live(p, "stintMs", now))} this time)</p>
+      ${opts.length ? opts.map((o) => `<button class="pick${sugIn && sugIn.in.id === o.id ? " best" : ""}" data-subwith="${o.id}" data-pid="${p.id}">${jn(o)}<b>${esc(o.name)}</b> <span class="hint">played <b>${fmt(live(o, "playMs", now))}</b> · waiting ${fmt(live(o, "waitMs", now))}${sugIds.has(o.id) ? " · suggested" : ""}</span></button>`).join("")
         : `<p>Nobody is waiting on this team.</p>`}
       <button data-takeoff="${p.id}">Just take ${esc(p.name)} off (leave the spot open)</button>
+      <button data-actions="${p.id}">Points, fouls &amp; more for ${esc(p.name)}…</button>
       <button data-sheet="cancel">Cancel</button>`);
   } else {
     const opts = court(g).sort((a, b) => live(b, "playMs", now) - live(a, "playMs", now));
     const open = court(g).length < S.settings.courtSize;
-    sheet(`<div class="ttl">Put ${esc(p.name)} in — who comes out?</div>
+    sheet(`<div class="ttl">Sub ${esc(p.name)} in — who comes out?</div>
+      <p class="hint" style="margin:0 0 8px">${esc(p.name)} has played ${fmt(live(p, "playMs", now))} (waiting ${fmt(live(p, "waitMs", now))})</p>
       ${open ? `<button class="primary" data-subwith="" data-pid="${p.id}">Put ${esc(p.name)} in the open spot</button>` : ""}
-      ${opts.map((o) => `<button class="pick" data-subwith="${o.id}" data-pid="${p.id}">${jn(o)}<b>${esc(o.name)}</b> <span class="hint">played ${fmt(live(o, "playMs", now))}${sugIds.has(o.id) ? " · suggested" : ""}</span></button>`).join("")}
+      ${opts.map((o) => `<button class="pick" data-subwith="${o.id}" data-pid="${p.id}">${jn(o)}<b>${esc(o.name)}</b> <span class="hint">played <b>${fmt(live(o, "playMs", now))}</b> · in ${fmt(live(o, "stintMs", now))}${sugIds.has(o.id) ? " · suggested" : ""}</span></button>`).join("")}
+      <button data-actions="${p.id}">Points, fouls &amp; more for ${esc(p.name)}…</button>
       <button data-sheet="cancel">Cancel</button>`);
   }
 }
@@ -855,6 +865,7 @@ function setPresent(p, here) {
 }
 function tapCard(id) {
   const p = byId(id); if (!p) return;
+  if (p.status === "court" || (p.status === "bench" && !fouledOut(p))) return openSubPick(p);
   return openActions(p);
   if (selected === id) { selected = null; return render(); }
   const sel = selected && byId(selected);
@@ -939,13 +950,12 @@ function tile(p, sugMap, fair, now) {
     : p.status === "bench" ? `out <b data-live="${p.id}:waitMs">${fmt(live(p, "waitMs", now))}</b>` : `<b>${esc((p.reason || "sitting out").toLowerCase())}</b>`;
   const forTxt = p.status === "court" && p.inForName ? `↑ in for <b>${esc(p.inForName)}</b>`
     : p.status !== "court" && p.outForName ? `↓ out for <b>${esc(p.outForName)}</b>`
-    : sg === "out" ? `<span style="color:var(--red)">suggested: sub out</span>` : sg === "in" ? `<span style="color:var(--green)">suggested: sub in</span>` : "";
+    : sg === "out" ? `<span style="color:var(--red)">next out</span>` : sg === "in" ? `<span style="color:var(--green)">next in</span>` : "";
   return `<div class="${cls.join(" ")}" data-card="${p.id}">
     <div class="l1">${jn(p)}<span class="nm">${esc(p.name)}</span>${st}</div>
     <div class="l2"><span class="big" data-live="${p.id}:playMs">${fmt(play)}</span><span class="pct" data-fair="${p.id}">${fp == null ? "—" : fp + "%"}</span>
 </div>
-    <div class="sm">${nowTxt} · <b>${p.ins || 0}</b> in <b>${p.outs || 0}</b> out · wait <b data-live="${p.id}:benchMs">${fmt(live(p, "benchMs", now))}</b></div>
-    <div class="sm"><b>${gs.pts}</b> pts · <span class="${fo ? "fout" : lim > 0 && gs.fouls >= lim - 1 ? "f4" : ""}"><b>${gs.fouls}</b> ${gs.fouls === 1 ? "foul" : "fouls"}</span> · fouled <b>${gs.fouledOn}</b>×</div>
+    <div class="sm">${nowTxt}${gs.pts ? ` · <b>${gs.pts}</b> pts` : ""}${gs.fouls ? ` · <span class="${fo ? "fout" : lim > 0 && gs.fouls >= lim - 1 ? "f4" : ""}"><b>${gs.fouls}</b> ${gs.fouls === 1 ? "foul" : "fouls"}</span>` : ""}</div>
     <div class="for">${forTxt}</div>
   </div>`;
 }
@@ -1012,7 +1022,7 @@ function render() {
   const onB = bench(g).sort((a, b) => live(a, "playMs", now) - live(b, "playMs", now));
   const everyone = S.players.filter((p) => (p.status === "court" || p.status === "bench" || p.status === "sitout") && inG(p, g)).sort(posOrder);
   $("courtArea").innerHTML = everyone.length ? `
-    <div class="gridhead"><span><b>${onC.length}/${st.courtSize}</b> in · <b>${onB.length}</b> out · <b style="color:var(--accent)">tap a player to score, foul or sub</b></span></div>
+    <div class="gridhead"><span><b>${onC.length}/${st.courtSize}</b> in · <b>${onB.length}</b> out · <b style="color:var(--accent)">tap to sub · hold for points, fouls &amp; more</b></span></div>
     <div class="tiles">${everyone.map((p) => tile(p, sugMap, fair, now)).join("")}</div>`
     : `<div class="empty">${present().length ? "No players here on this team." : "Add players on the Players tab."}</div>`;
   // players here without a team (when teams are in use): quick pick
@@ -1151,6 +1161,23 @@ function tick() {
   }
 }
 
+// ---------- tap and hold a player: points, fouls & more ----------
+let holdTimer = null, holdFired = 0, holdXY = null, holdEl = null;
+function holdCancel() { clearTimeout(holdTimer); holdTimer = null; if (holdEl) holdEl.classList.remove("holding"); holdEl = null; }
+document.addEventListener("pointerdown", (e) => {
+  const c = e.target.closest && e.target.closest("[data-card]"); if (!c) return;
+  holdCancel(); holdEl = c; holdXY = [e.clientX, e.clientY]; c.classList.add("holding");
+  holdTimer = setTimeout(() => {
+    const id = holdEl && holdEl.dataset.card; holdCancel(); holdFired = Date.now();
+    const p = byId(id); if (!p) return;
+    if (navigator.vibrate) try { navigator.vibrate(30); } catch (_) {}
+    openActions(p);
+  }, 500);
+});
+document.addEventListener("pointermove", (e) => { if (holdTimer && holdXY && Math.hypot(e.clientX - holdXY[0], e.clientY - holdXY[1]) > 10) holdCancel(); });
+["pointerup", "pointercancel", "scroll"].forEach((ev) => document.addEventListener(ev, () => { if (holdTimer) holdCancel(); }, true));
+document.addEventListener("contextmenu", (e) => { if (e.target.closest && e.target.closest("[data-card]")) e.preventDefault(); });
+
 // ---------- events ----------
 document.querySelector("nav").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]"); if (!b) return;
@@ -1218,8 +1245,10 @@ document.body.addEventListener("click", (e) => {
   const ap = t.closest("[data-apply]"); if (ap) return doSubs(suggest(Date.now(), ap.dataset.apply || null));
   const vw = t.closest("[data-view]"); if (vw) { viewTeam = vw.dataset.view; selected = null; return render(); }
   const menu = t.closest("[data-menu]"); if (menu) return openMenu(byId(menu.dataset.menu));
+  const acts = t.closest("[data-actions]"); if (acts) return openActions(byId(acts.dataset.actions));
   const back = t.closest("[data-back]"); if (back) return setStatus(byId(back.dataset.back), "play");
-  const cardEl = t.closest("[data-card]"); if (cardEl) return tapCard(cardEl.dataset.card);
+  const cardEl = t.closest("[data-card]");
+  if (cardEl) { if (Date.now() - holdFired < 700) return; return tapCard(cardEl.dataset.card); }
   const here = t.closest("[data-here]");
   if (here) { const p = byId(here.dataset.here); return setPresent(p, p.status === "away"); }
   const ren = t.closest("[data-rename]");
