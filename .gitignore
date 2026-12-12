@@ -16,3 +16,6 @@ Package.resolved
 # Python
 __pycache__/
 *.pyc
+
+# Local export archives (contain licensed fee data; never commit)
+export/
