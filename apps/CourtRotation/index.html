@@ -285,6 +285,10 @@
     <h2>Share with others</h2>
     <div id="shareBox" class="panel"></div>
 
+    <h2>Roster</h2>
+    <div class="row"><button data-act="resetRoster">Load the starting roster</button></div>
+    <p class="hint">Adds any missing starting players (Sofia, Peyton … Violet) and puts everyone back on their starting team (Blue or Gold). Times are kept.</p>
+
     <h2>About</h2>
     <p class="hint">Works without internet once loaded. Everything is saved on this phone after every tap (and shared with your group if sharing is on) — reloading or closing the page does not lose anything, and the clock keeps running while the page is closed.</p>
     <p class="hint" id="offlineStatus"></p>
@@ -310,6 +314,14 @@
 <script>
 "use strict";
 const KEY = "courtRotation.v1";
+
+// ---------- starting roster ----------
+// The app opens with these players on a device that has nothing saved yet.
+// Edit the names here; team is "blue", "gold" or null.
+const DEFAULT_ROSTER = [
+  ["Sofia", "blue"], ["Peyton", "blue"], ["Thea", "blue"], ["Charlotte", "blue"], ["Kendall", "blue"], ["Lana", "blue"],
+  ["Bo", "gold"], ["Finley", "gold"], ["Coco", "gold"], ["Gracie", "gold"], ["Nora", "gold"], ["Violet", "gold"],
+];
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -368,7 +380,14 @@ function load() {
       return normalize(JSON.parse(raw));
     }
   } catch (e) { console.warn(e); }
-  return freshState();
+  return startingState();
+}
+function startingState() {
+  const s = freshState();
+  s.players = DEFAULT_ROSTER.map(([name, team], i) => ({ id: "p" + (i + 1), name, team: team || null, status: "bench",
+    playMs: 0, benchMs: 0, stintMs: 0, waitMs: 0, ins: 0, outs: 0 }));
+  s.seq = DEFAULT_ROSTER.length + 1;
+  return s;
 }
 function normalize(s) {
   const f = freshState();
@@ -925,6 +944,22 @@ document.body.addEventListener("click", (e) => {
   if (act) {
     const a = act.dataset.act;
     if (a === "allSubs") { tab = "stats"; render(); $("subsAll").scrollIntoView(); return; }
+    if (a === "resetRoster") {
+      sure("Load the starting roster?", "Adds any missing starting players and puts each one back on her starting team. Times and anyone else you added are kept.", "Load roster").then((ok) => {
+        if (!ok) return;
+        snapshot(); const now = Date.now(); settle(now);
+        for (const [name, team] of DEFAULT_ROSTER) {
+          let p = S.players.find((x) => x.name.toLowerCase() === name.toLowerCase());
+          if (!p) { p = newPlayer(name); p.status = "bench"; S.players.push(p); }
+          if ((p.team || null) !== (team || null)) {
+            if (p.status === "court") { p.status = "bench"; p.outs = (p.outs || 0) + 1; p.waitMs = 0; }
+            p.team = team || null;
+          }
+        }
+        addLog("Starting roster loaded"); save(); render();
+      });
+      return;
+    }
     if (a === "startShare") return startSharing();
     if (a === "leaveTeam") return leaveTeam();
     if (a === "enterCode") { ask({ title: "Team code", text: "This phone's own player list will be replaced by the shared one.", input: "", ok: "Join" }).then((c) => { c = (c || "").trim().toLowerCase(); if (validCode(c)) joinTeam(c); else if (c) toast("That code doesn't look right."); }); return; }
