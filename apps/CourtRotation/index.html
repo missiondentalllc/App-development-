@@ -197,6 +197,7 @@
   <section id="tab-court">
     <div id="subBanner" class="banner hidden"><span class="grow">⏰ Time to sub</span><button class="small" data-act="dismissSub">Later</button></div>
 
+    <div id="noTeam" class="panel hidden" style="margin-top:10px"></div>
     <div id="courtArea"></div>
     <div id="sitWrap">
       <h2>Sitting out <span class="count" id="sitCount">0</span></h2>
@@ -287,7 +288,7 @@
 
     <h2>Roster</h2>
     <div class="row"><button data-act="resetRoster">Load the starting roster</button></div>
-    <p class="hint">Adds any missing starting players (Sofia, Peyton … Violet) and puts everyone back on their starting team (Blue or Gold). Times are kept.</p>
+    <p class="hint">Adds any missing starting players (Sofia, Peyton … Violet, Wyatt) and puts everyone back on their starting team (Wyatt: no team). Times are kept.</p>
 
     <h2>About</h2>
     <p class="hint">Works without internet once loaded. Everything is saved on this phone after every tap (and shared with your group if sharing is on) — reloading or closing the page does not lose anything, and the clock keeps running while the page is closed.</p>
@@ -321,6 +322,7 @@ const KEY = "courtRotation.v1";
 const DEFAULT_ROSTER = [
   ["Sofia", "blue"], ["Peyton", "blue"], ["Thea", "blue"], ["Charlotte", "blue"], ["Kendall", "blue"], ["Lana", "blue"],
   ["Bo", "gold"], ["Finley", "gold"], ["Coco", "gold"], ["Gracie", "gold"], ["Nora", "gold"], ["Violet", "gold"],
+  ["Wyatt", null],
 ];
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -449,7 +451,7 @@ const teamsOn = () => S.players.some((p) => p.team);
 function groups() {
   if (!teamsOn()) return [null];
   const g = ["blue", "gold"];
-  if (S.players.some((p) => !p.team && (p.status === "court" || p.status === "bench"))) g.push("none");
+  if (S.players.some((p) => !p.team && p.status === "court")) g.push("none"); // only if someone with no team is already playing
   return g;
 }
 const inG = (p, g) => g == null || tk(p) === g;
@@ -770,6 +772,13 @@ function render() {
     <div class="rows">${onC.length ? onC.map((p) => card(p, sugMap, fair, now)).join("") : `<div class="empty">Nobody on court yet. Tap <b>Make subs</b> below to fill the court.</div>`}</div>
     <div class="sechead"><h2>Waiting <span class="count">${onB.length}</span></h2></div>
     <div class="rows">${onB.length ? onB.map((p) => card(p, sugMap, fair, now)).join("") : `<div class="empty">${present().length ? "Nobody waiting." : "Add players on the Players tab."}</div>`}</div>`;
+  // players here without a team (when teams are in use): quick pick
+  const loose = team ? S.players.filter((p) => !p.team && p.status === "bench") : [];
+  $("noTeam").classList.toggle("hidden", !loose.length);
+  $("noTeam").innerHTML = loose.length ? `<strong>Not on a team yet</strong> <span class="hint">— pick a team to add to its rotation</span>`
+    + loose.map((p) => `<div class="row" style="margin-top:8px"><span style="flex:1;font-weight:700;font-size:17px">${esc(p.name)}</span>
+        <button class="small" style="background:#3d7bff;border-color:#3d7bff;color:#fff" data-setteam="blue" data-pid="${p.id}">Blue</button>
+        <button class="small" style="background:#f2b627;border-color:#f2b627;color:#2a1d00" data-setteam="gold" data-pid="${p.id}">Gold</button></div>`).join("") : "";
   // bottom bar
   $("actionBar").classList.toggle("hidden", tab !== "court");
   document.body.classList.toggle("oncourt", tab === "court");
@@ -929,6 +938,7 @@ document.body.addEventListener("click", (e) => {
     if (k.startsWith("team:")) return moveTeam(p, k.slice(5));
     return setStatus(p, k);
   }
+  const stb = t.closest("[data-setteam]"); if (stb) return moveTeam(byId(stb.dataset.pid), stb.dataset.setteam);
   const ap = t.closest("[data-apply]"); if (ap) return doSubs(suggest(Date.now(), ap.dataset.apply || null));
   const vw = t.closest("[data-view]"); if (vw) { viewTeam = vw.dataset.view; selected = null; return render(); }
   const menu = t.closest("[data-menu]"); if (menu) return openMenu(byId(menu.dataset.menu));
@@ -945,7 +955,7 @@ document.body.addEventListener("click", (e) => {
     const a = act.dataset.act;
     if (a === "allSubs") { tab = "stats"; render(); $("subsAll").scrollIntoView(); return; }
     if (a === "resetRoster") {
-      sure("Load the starting roster?", "Adds any missing starting players and puts each one back on her starting team. Times and anyone else you added are kept.", "Load roster").then((ok) => {
+      sure("Load the starting roster?", "Adds any missing starting players and puts each one back on their starting team. Times and anyone else you added are kept.", "Load roster").then((ok) => {
         if (!ok) return;
         snapshot(); const now = Date.now(); settle(now);
         for (const [name, team] of DEFAULT_ROSTER) {
