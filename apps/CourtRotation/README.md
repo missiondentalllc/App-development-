@@ -13,23 +13,43 @@ It runs on any phone browser, needs no Mac to build, and works with no Wi-Fi or 
 - **Stats tab:** played time, % of an even share, times in, times out, time waited, plus a timed log of every sub. Share as text or download a CSV.
 - **Settings:** players on court (5 by default, set 3 for 3-on-3), reminder interval, minimum time in, most subs at once, end game / start next, clear the day.
 
-## Saving and offline
+## Saving, offline and sharing
 
-- Everything is saved on the phone after every tap. Reloading, closing the tab or restarting the phone loses nothing. The game clock keeps running while the page is closed.
-- Data stays on that one device. Nothing is sent anywhere.
-- `sw.js` caches the app so it opens with no connection after the first visit.
+- **Remembers everything.** Every tap is saved on the phone. Leave the app, reload, close it or restart the phone: it comes back exactly as it was. The game clock keeps running while it's closed.
+- **Works offline.** After the first visit, the app opens with no Wi-Fi or signal (`sw.js` keeps a copy).
+- **Shared by text message.** Settings → *Share with others* → **Start sharing** makes a private team link. **Text the link** opens your Messages app with it filled in. Whoever taps it sees *"Join and save on this phone"*: one tap and they have the same players, times and subs, with no account or app store. Anyone in the group can make changes, and everyone sees them within a second or two.
+- **Each phone keeps its own copy.** Changes made with no signal are saved on that phone and sent automatically when it's back online. If two people change things at the same moment, the last change wins.
+- **Lost the link?** Settings → *I have a code* and type the team code.
+- Sharing needs the one-time Firebase setup below. Until then the app works on one phone only.
+
+## Turn on sharing (one time, about 10 minutes, free)
+
+Sharing uses Google Firebase (free "Spark" plan) as the shared database.
+
+1. Go to https://console.firebase.google.com and sign in with a Google account.
+2. **Create a project** (e.g. `court-rotation`). Google Analytics is not needed.
+3. Left menu → **Build → Firestore Database → Create database** → pick a US location → **Start in production mode**.
+4. Firestore → **Rules** tab → paste in the contents of `firestore.rules` → **Publish**.
+5. Project settings (gear icon) → **Your apps** → **Web (`</>`)** → name it → **Register app**. Copy the `firebaseConfig` values.
+6. Paste them into `config.js` in place of `null` (there's an example in the file). Change `VERSION` in `sw.js` so phones pick up the change.
+7. Publish the folder (GitHub Pages, below) and open it on your phone.
 
 ## Putting it on your phone
 
 The files must be served from a web address (https) one time. After that it works offline.
-Easiest: turn on GitHub Pages for this repo, then open
+With GitHub Pages turned on for this repo, open
 `https://missiondentalllc.github.io/App-development-/apps/CourtRotation/` on the phone,
 then **Share → Add to Home Screen** (iPhone) or **⋮ → Install app** (Android).
+
+On iPhone the home-screen app keeps its own storage, separate from Safari. Open the team link in Safari, tap Join, then Add to Home Screen: the team code is built into the home-screen app, so it joins the same team on first open.
 
 ## Files
 
 | File | Purpose |
 |---|---|
 | `index.html` | The whole app (screens, timing, sub suggestions, saving) |
+| `sync.js` | Sharing: keeps each phone's copy in step with the shared database (Firebase Firestore), including changes made offline |
+| `config.js` | Your Firebase settings (empty = sharing off) |
+| `firestore.rules`, `firebase.json` | Database security rules: only `courts/<team code>` can be read or written |
 | `sw.js` | Offline cache. Change `VERSION` whenever a file changes so phones pick up the update. |
 | `manifest.json`, `icon-*.png` | Home-screen install name and icon |

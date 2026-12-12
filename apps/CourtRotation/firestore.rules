@@ -1,0 +1,14 @@
+rules_version = '2';
+// Court Rotation: anyone who has a team's link (its long random code) can read and change
+// that team's data. Nothing else in the database can be read or written.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /courts/{team} {
+      allow read: if team.size() >= 10 && team.size() <= 32;
+      allow write: if team.size() >= 10 && team.size() <= 32
+        && request.resource.data.keys().hasOnly(['state', 'rev', 'by', 'updatedAt'])
+        && request.resource.data.state is string
+        && request.resource.data.state.size() < 900000;
+    }
+  }
+}

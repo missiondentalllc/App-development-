@@ -8,7 +8,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Court Rotation">
-<link rel="manifest" href="manifest.json">
+<link rel="manifest" id="manifestLink" href="manifest.json">
+<script src="config.js"></script>
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
 <title>Court Rotation</title>
@@ -101,6 +102,10 @@
     padding: 16px 14px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
   #sheet .box button { text-align: left; padding: 14px; font-size: 17px; }
   #sheet .ttl { font-weight: 700; font-size: 18px; padding: 2px 4px 6px; }
+  .sharelink { word-break: break-all; font-size: 14px; background: var(--panel2); border-radius: 10px; padding: 10px; margin: 8px 0; user-select: all; }
+  .code { font-size: 22px; font-weight: 700; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+  #sheet .box p { margin: 0 4px 6px; color: var(--muted); }
+  #sheet .box button.primary { text-align: center; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -110,6 +115,7 @@
     <div>
       <div id="clock" class="clock paused">0:00</div>
       <div id="clockmeta" class="clockmeta">Game 1 · not started</div>
+      <div id="syncBadge" class="clockmeta"></div>
     </div>
     <div class="grow"></div>
     <button id="startBtn" class="go bigbtn">Start</button>
@@ -203,8 +209,11 @@
     </div>
     <p class="hint">Keeps your player names, clears all times, counts and the log, and marks everyone not here.</p>
 
+    <h2>Share with others</h2>
+    <div id="shareBox" class="panel"></div>
+
     <h2>About</h2>
-    <p class="hint">Works without internet once loaded. Everything is saved on this device only, after every tap — reloading or closing the page does not lose anything, and the clock keeps running while the page is closed.</p>
+    <p class="hint">Works without internet once loaded. Everything is saved on this phone after every tap (and shared with your group if sharing is on) — reloading or closing the page does not lose anything, and the clock keeps running while the page is closed.</p>
     <p class="hint" id="offlineStatus"></p>
   </section>
 </main>
@@ -234,6 +243,7 @@ function freshState() {
     seq: 1,
   };
 }
+let SYNC = null; // shared-storage connection, when sharing is on
 let S = load();
 let undoStack = [];
 let selected = null; // player id
@@ -243,16 +253,25 @@ function load() {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
-      const s = JSON.parse(raw), f = freshState();
-      s.settings = Object.assign(f.settings, s.settings || {});
-      s.clock = Object.assign(f.clock, s.clock || {});
-      s.players = s.players || []; s.log = s.log || []; s.seq = s.seq || 1;
-      return s;
+      return normalize(JSON.parse(raw));
     }
   } catch (e) { console.warn(e); }
   return freshState();
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { console.warn(e); } }
+function normalize(s) {
+  const f = freshState();
+  s.settings = Object.assign(f.settings, s.settings || {});
+  s.clock = Object.assign(f.clock, s.clock || {});
+  s.players = s.players || []; s.log = s.log || []; s.seq = s.seq || 1; s.rev = s.rev || 0;
+  return s;
+}
+function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { console.warn(e); } }
+// Every change: save on this phone, then send to the shared copy (if sharing is on).
+function save() {
+  S.rev = (S.rev || 0) + 1; S.updatedAt = Date.now();
+  saveLocal();
+  if (SYNC) SYNC.push(S);
+}
 function snapshot() { undoStack.push(JSON.stringify(S)); if (undoStack.length > 30) undoStack.shift(); }
 
 // Move all running time into the stored totals.
@@ -376,8 +395,8 @@ function newDay() {
   if (!confirm("Clear all of today's times, counts and log? Player names are kept.")) return;
   snapshot();
   const keep = S.players.map((p) => newPlayer(p.name, p.id));
-  const st = S.settings, seq = S.seq;
-  S = freshState(); S.settings = st; S.players = keep; S.seq = seq;
+  const st = S.settings, seq = S.seq, rev = S.rev;
+  S = freshState(); S.settings = st; S.players = keep; S.seq = seq; S.rev = rev;
   selected = null; releaseWake(); save(); render();
 }
 function newPlayer(name, id) {
@@ -461,7 +480,8 @@ function tapCard(id) {
 }
 function undo() {
   if (!undoStack.length) return;
-  S = JSON.parse(undoStack.pop());
+  const rev = S.rev;
+  S = JSON.parse(undoStack.pop()); S.rev = rev;
   if (S.clock.running) grabWake(); else releaseWake();
   selected = null; save(); render();
 }
@@ -565,6 +585,8 @@ function render() {
     $("setMinStint").value = st.minStintMin; $("setMaxSubs").value = st.maxSubs;
   }
   $("setAlert").checked = !!st.alert;
+  if (tab === "settings") renderShare();
+  renderSyncBadge();
   tick();
 }
 function renderStats(now = Date.now()) {
@@ -652,6 +674,7 @@ function summaryText() {
 document.body.addEventListener("click", (e) => {
   const t = e.target;
   if (t.id === "sheet") return closeMenu();
+  const jn = t.closest("[data-join]"); if (jn) { closeMenu(); return joinTeam(jn.dataset.join); }
   const sh = t.closest("[data-sheet]");
   if (sh) {
     closeMenu(); const p = byId(sh.dataset.pid); const k = sh.dataset.sheet;
@@ -671,6 +694,11 @@ document.body.addEventListener("click", (e) => {
   const act = t.closest("[data-act]");
   if (act) {
     const a = act.dataset.act;
+    if (a === "startShare") return startSharing();
+    if (a === "leaveTeam") return leaveTeam();
+    if (a === "enterCode") { const c = (prompt("Team code") || "").trim().toLowerCase(); if (validCode(c)) { if (confirm("Join this team? This phone's own player list will be replaced by the shared one.")) joinTeam(c); } else if (c) alert("That code doesn't look right."); return; }
+    if (a === "copyLink") { navigator.clipboard.writeText(shareUrl()).then(() => alert("Link copied."), () => prompt("Copy this link:", shareUrl())); return; }
+    if (a === "shareLink") { if (navigator.share) navigator.share({ title: "Court Rotation", text: "Tap to open our court:", url: shareUrl() }).catch(() => {}); else prompt("Copy this link:", shareUrl()); return; }
     if (a === "dismissSub") { S.clock.snoozeGameMs = liveGame() - S.settings.subEveryMin * 60000 + 60000; save(); render(); }
     if (a === "allHere") { snapshot(); settle(); for (const p of S.players) if (p.status === "away") { p.status = "bench"; p.waitMs = 0; addLog(`${p.name} arrived`); } save(); render(); }
     if (a === "noneHere") { if (court().length && !confirm("This takes everyone off the court too. Continue?")) return; snapshot(); settle(); for (const p of S.players) p.status = "away"; addLog("Everyone marked not here"); save(); render(); }
@@ -693,10 +721,120 @@ bindNum("setMaxSubs", "maxSubs", 0, 12);
 $("setAlert").addEventListener("change", (e) => { S.settings.alert = e.target.checked; if (e.target.checked) beep(); save(); });
 
 setInterval(tick, 500);
-setInterval(() => { if (S.clock.running) save(); }, 10000);
-window.addEventListener("pagehide", save);
+window.addEventListener("pagehide", saveLocal);
 if (S.clock.running) grabWake();
-render();
+
+// ---------- sharing ----------
+const TEAM_KEY = "courtRotation.team", DEV_KEY = "courtRotation.device";
+const rand = (n) => { const a = "abcdefghjkmnpqrstuvwxyz23456789", b = crypto.getRandomValues(new Uint8Array(n)); return Array.from(b, (x) => a[x % a.length]).join(""); };
+const validCode = (c) => /^[a-z0-9]{10,32}$/.test(c || "");
+const deviceId = localStorage.getItem(DEV_KEY) || (() => { const d = rand(12); localStorage.setItem(DEV_KEY, d); return d; })();
+let team = localStorage.getItem(TEAM_KEY);
+let syncState = "local", syncError = "";
+const sharingAvailable = () => !!window.COURT_FIREBASE;
+function shareUrl(code = team) {
+  const u = new URL(location.href); u.search = ""; u.hash = "";
+  if (u.pathname.endsWith("/")) u.pathname += "index.html";
+  u.searchParams.set("team", code); return u.toString();
+}
+// Keep the team code in the address and in the home-screen install, so the
+// home-screen app (which has its own storage on iPhone) joins the same team.
+function stampUrl() {
+  if (!team) return;
+  try { history.replaceState(null, "", shareUrl()); } catch (e) {}
+  try {
+    const m = { name: "Court Rotation", short_name: "Rotation", display: "standalone", orientation: "portrait",
+      background_color: "#14161a", theme_color: "#14161a", start_url: shareUrl(), scope: new URL("./", location.href).href,
+      icons: [192, 512].map((n) => ({ src: new URL(`icon-${n}.png`, location.href).href, sizes: `${n}x${n}`, type: "image/png" })) };
+    $("manifestLink").href = URL.createObjectURL(new Blob([JSON.stringify(m)], { type: "application/manifest+json" }));
+  } catch (e) {}
+}
+function setSyncStatus(kind, err) {
+  syncState = kind;
+  if (err) { syncError = (err && err.code) || String(err); console.warn(err); }
+  renderSyncBadge(); if (tab === "settings") renderShare();
+}
+function renderSyncBadge() {
+  const b = $("syncBadge");
+  if (!team) { b.textContent = ""; return; }
+  const kind = !navigator.onLine && syncState !== "error" ? "offline" : syncState;
+  b.textContent = { synced: "☁ Shared · up to date", saving: "☁ Sending…", offline: "☁ Offline · saved on phone, will send later",
+    connecting: "☁ Connecting…", error: "⚠ Sharing problem · saved on phone", local: "☁ Connecting…" }[kind] || "";
+}
+window.addEventListener("online", () => { renderSyncBadge(); if (tab === "settings") renderShare(); });
+window.addEventListener("offline", () => { renderSyncBadge(); if (tab === "settings") renderShare(); });
+async function startSync() {
+  if (!team || !sharingAvailable() || SYNC) return;
+  stampUrl();
+  setSyncStatus("connecting");
+  try {
+    const mod = await import(window.COURT_SYNC_URL || "./sync.js");
+    SYNC = mod.start(window.COURT_FIREBASE, team, {
+      deviceId,
+      get: () => S,
+      apply: (remote) => {
+        S = normalize(remote); saveLocal();
+        if (selected && !byId(selected)) selected = null;
+        if (S.clock.running) grabWake(); else releaseWake();
+        render();
+      },
+      status: setSyncStatus,
+    });
+  } catch (e) { setSyncStatus("error", e); }
+}
+function stopSync() { try { SYNC && SYNC.stop(); } catch (e) {} SYNC = null; }
+function joinTeam(code) {
+  team = code; localStorage.setItem(TEAM_KEY, code);
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
+  undoStack = [];
+  startSync(); render();
+}
+function startSharing() {
+  if (!sharingAvailable()) return;
+  joinTeam(rand(12));
+  tab = "settings"; render();
+}
+function leaveTeam() {
+  if (!confirm("Stop sharing on this phone? This phone keeps a copy of everything, but won't get or send changes any more.")) return;
+  stopSync(); team = null; localStorage.removeItem(TEAM_KEY);
+  try { history.replaceState(null, "", location.pathname); } catch (e) {}
+  syncState = "local"; renderSyncBadge(); render();
+}
+function showJoin(code) {
+  const hasOwn = S.players.length > 0;
+  $("sheetBox").innerHTML = `<div class="ttl">Join the shared Court Rotation?</div>
+    <p>Someone shared their court with you. Everyone with this link sees and changes the same players, times and subs.</p>
+    <p>Your phone will save its own copy, so it keeps working with no signal and sends your changes when you're back online.</p>
+    ${hasOwn ? "<p><b>This phone's own player list will be replaced by the shared one.</b></p>" : ""}
+    <button class="primary" data-join="${esc(code)}">Join and save on this phone</button>
+    <button data-sheet="cancel">Not now</button>`;
+  $("sheet").classList.remove("hidden");
+}
+function renderShare() {
+  const box = $("shareBox");
+  if (!sharingAvailable()) {
+    box.innerHTML = `<p class="hint" style="margin:0">Sharing isn't switched on for this copy of the app yet. It needs a free online database (one-time setup, see the README). Until then everything is saved on this phone only.</p>`;
+    return;
+  }
+  if (!team) {
+    box.innerHTML = `<p class="hint" style="margin-top:0">Share this court with other people. They open a link you text them — no account or app store needed — and everyone sees and changes the same players and times.</p>
+      <div class="row"><button class="primary" data-act="startShare">Start sharing</button>
+      <button data-act="enterCode">I have a code</button></div>`;
+    return;
+  }
+  const link = shareUrl();
+  const sms = `sms:?&body=${encodeURIComponent("Court Rotation — tap to open our court: " + link)}`;
+  box.innerHTML = `<div class="hint">Team code</div><div class="code">${esc(team)}</div>
+    <div class="sharelink">${esc(link)}</div>
+    <div class="row">
+      <a href="${esc(sms)}"><button class="primary">Text the link</button></a>
+      <button data-act="shareLink">Share…</button>
+      <button data-act="copyLink">Copy link</button>
+    </div>
+    <p class="hint">Status: ${esc(($("syncBadge").textContent || "").replace("☁ ", "").replace("⚠ ", ""))}${syncState === "error" && syncError ? ` (${esc(syncError)})` : ""}</p>
+    <p class="hint">Anyone with the link can change the data, so only send it to people you trust.</p>
+    <button class="small danger" data-act="leaveTeam">Stop sharing on this phone</button>`;
+}
 
 // ---------- offline ----------
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
@@ -707,6 +845,15 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   $("offlineStatus").textContent = "Opened as a file — it already works offline.";
 }
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
+
+// Opened from a shared link?
+{
+  const urlTeam = (new URLSearchParams(location.search).get("team") || "").toLowerCase();
+  if (validCode(urlTeam) && urlTeam !== team) {
+    if (sharingAvailable()) showJoin(urlTeam);
+  } else if (team) startSync();
+  render();
+}
 </script>
 </body>
 </html>
