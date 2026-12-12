@@ -283,7 +283,7 @@
     <details class="help"><summary>How to use this screen</summary>
       <p>Each row: <b>now</b> = time in (or waiting) this stretch · <b>in / out</b> = times subbed in and out · <b>wait</b> = total time waiting today.</p>
       <p><b>Big number</b> = total time played today. <b>%</b> = share of an even split (100% = even; green = owed time, orange = played the most).</p>
-      <p><b>Make subs</b> (bottom bar), or tapping the suggested sub under <b>Who's in for who</b>, does the suggested swaps: red <b>OUT</b> comes off, green <b>IN</b> goes on.</p>
+      <p>There is always a <b>next sub</b> ready. <b>Sub now</b> (bottom bar), or tapping the suggested sub under <b>Who's in for who</b>, does the suggested swaps: red <b>OUT</b> comes off, green <b>IN</b> goes on.</p>
       <p><b>Tap any player</b> for score (+1 free throw, +2, +3), fouls (she fouled / she was fouled, with the other team's number) and subs. The team score is under the clock. At the foul limit (Settings) a player is fouled out and won't be suggested to go in.</p>
       <p>Players stay in the same spot (by number). <b>IN</b> = on court, <b>OUT</b> = waiting. To sub by hand, tap a player, then <b>Sub</b>, then pick the teammate — their IN/OUT labels switch and each shows who they went in or out for. Tap <b>⋯</b> if a player is hurt, sitting out, leaving, or changing team.</p>
     </details>
@@ -374,7 +374,7 @@
 <div id="actionBar" class="hidden">
   <div class="txt" id="sugText"></div>
   <button id="undoBtn" class="small">Undo</button>
-  <button id="applyBtn" class="primary">Make subs</button>
+  <button id="applyBtn" class="primary">Sub now</button>
 </div>
 <div id="sheet" class="hidden"><div class="box" id="sheetBox"></div></div>
 <div id="dlg" class="hidden"><div class="box" id="dlgBox"></div></div>
@@ -570,7 +570,19 @@ function suggest(now = Date.now(), g = null) {
   }
   let swaps = out;
   if (st.maxSubs > 0) swaps = swaps.slice(0, st.maxSubs);
-  return fills.concat(swaps);
+  const res = fills.concat(swaps);
+  // Always offer a next sub: the most-played player on court for the least-played player waiting.
+  if (!res.length && rest.length && onCourt.length) {
+    // Near-ties (within GAP) go to whoever has been in the longest / waiting the longest, so nobody flips right back.
+    const maxP = Math.max(...onCourt.map((p) => live(p, "playMs", now)));
+    const top = onCourt.filter((p) => fouledOut(p) || maxP - live(p, "playMs", now) <= GAP)
+      .sort((a, b) => (fouledOut(b) - fouledOut(a)) || live(b, "stintMs", now) - live(a, "stintMs", now))[0];
+    const minP = live(rest[0], "playMs", now);
+    const nxt = rest.filter((p) => live(p, "playMs", now) - minP <= GAP)
+      .sort((a, b) => live(b, "waitMs", now) - live(a, "waitMs", now))[0];
+    res.push({ out: top, in: nxt, next: true });
+  }
+  return res;
 }
 
 // ---------- points and fouls ----------
@@ -1007,9 +1019,11 @@ function render() {
   $("actionBar").classList.toggle("hidden", tab !== "court");
   document.body.classList.toggle("oncourt", tab === "court");
   const tname = g ? TEAMS[g] + ": " : "";
+  const onlyNext = sug.length && sug.every((x) => x.next);
   $("sugText").innerHTML = sug.length
-    ? tname + sug.map((x) => x.out ? `<span class="out">${esc(x.out.name)}</span> → <span class="in">${esc(x.in.name)}</span>` : `<span class="in">${esc(x.in.name)}</span> in`).join(", ")
-    : `<span class="hint">${tname}${onC.length + onB.length ? "time is even — no subs needed" : "no players yet"}</span>`;
+    ? `<span class="hint">${onlyNext ? "Next sub" : "Sub now"}</span> ` + tname + sug.map((x) => x.out ? `<span class="out">${esc(x.out.name)}</span> → <span class="in">${esc(x.in.name)}</span>` : `<span class="in">${esc(x.in.name)}</span> in`).join(", ")
+    : `<span class="hint">${tname}${onC.length + onB.length ? "nobody waiting to go in" : "no players yet"}</span>`;
+  $("applyBtn").textContent = !sug.length ? "Sub" : sug.length > 1 ? `Sub ${sug.length} now` : "Sub now";
   $("applyBtn").disabled = !sug.length;
   $("applyBtn").dataset.apply = g == null ? "" : g;
   $("undoBtn").disabled = !undoStack.length;
@@ -1023,7 +1037,7 @@ function render() {
     sb.innerHTML = sug.map((x) => `<span class="ln">${x.out
       ? `<span class="in">↑ ${esc(x.in.name)}</span> in for <span class="out">↓ ${esc(x.out.name)}</span>`
       : `<span class="in">↑ ${esc(x.in.name)}</span> goes in`}</span>`).join("")
-      + `<span class="go">Suggested — tap to make ${sug.length > 1 ? "these subs" : "this sub"}</span>`;
+      + `<span class="go">${onlyNext ? "Next sub (time is close to even)" : "Suggested"} — tap to sub ${sug.length > 1 ? "them" : "now"}</span>`;
   } else delete sb.dataset.apply;
   // the suggestion text in the bottom bar works as a button too
   if (sug.length) $("sugText").dataset.apply = g == null ? "" : g; else delete $("sugText").dataset.apply;
