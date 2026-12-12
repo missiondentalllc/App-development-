@@ -13,6 +13,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="icon-192.png">
 <title>Court Rotation</title>
+<meta name="claude:search" content="A basketball rotation tracker for a coach or pickup run. Enter the players who are here, start the game clock, and it times each player on the court and waiting, then suggests who to sub in and out to even out playing time. Dark, phone-first scoreboard look with big buttons. Also called a sub tracker, playing-time tracker or bench manager.">
 <style>
   :root {
     --bg: #14161a; --panel: #1e2127; --panel2: #262a31; --line: #343943;
@@ -97,14 +98,18 @@
     border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
   .li.inactive .nm { color: var(--muted); }
   .chip { font-size: 12px; padding: 1px 7px; border-radius: 8px; background: #3a2a10; color: var(--yellow); margin-left: 6px; font-weight: 600; }
-  #sheet { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
-  #sheet .box { background: var(--panel); border-top-left-radius: 18px; border-top-right-radius: 18px; width: 100%; max-width: 520px;
+  #dlg { z-index: 21 !important; }
+  #toast { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-weight: 600; z-index: 30; }
+  #dlg .box input, #dlg .box textarea { width: 100%; font-size: 16px; }
+  #sheet, #dlg { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 20; display: flex; align-items: flex-end; justify-content: center; }
+  #sheet .box, #dlg .box { background: var(--panel); border-top-left-radius: 18px; border-top-right-radius: 18px; width: 100%; max-width: 520px;
     padding: 16px 14px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
-  #sheet .box button { text-align: left; padding: 14px; font-size: 17px; }
-  #sheet .ttl { font-weight: 700; font-size: 18px; padding: 2px 4px 6px; }
+  #sheet .box button, #dlg .box button { text-align: left; padding: 14px; font-size: 17px; }
+  #sheet .ttl, #dlg .ttl { font-weight: 700; font-size: 18px; padding: 2px 4px 6px; }
   .sharelink { word-break: break-all; font-size: 14px; background: var(--panel2); border-radius: 10px; padding: 10px; margin: 8px 0; user-select: all; }
   .code { font-size: 22px; font-weight: 700; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
-  #sheet .box p { margin: 0 4px 6px; color: var(--muted); }
+  #sheet .box p, #dlg .box p { margin: 0 4px 6px; color: var(--muted); }
+  #dlg .box button { text-align: center; }
   #sheet .box button.primary { text-align: center; }
   .hidden { display: none !important; }
 </style>
@@ -219,6 +224,8 @@
 </main>
 
 <div id="sheet" class="hidden"><div class="box" id="sheetBox"></div></div>
+<div id="dlg" class="hidden"><div class="box" id="dlgBox"></div></div>
+<div id="toast" class="hidden"></div>
 
 <nav>
   <button data-tab="court" class="active">Court</button>
@@ -232,6 +239,37 @@
 const KEY = "courtRotation.v1";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// In-page dialogs (pop-up confirm/prompt boxes are blocked in some places, such as inside Claude).
+function ask({ title, text = "", ok = "OK", cancel = "Cancel", input = null, danger = false, area = null }) {
+  return new Promise((res) => {
+    const d = $("dlg");
+    $("dlgBox").innerHTML = `<div class="ttl">${esc(title)}</div>${text ? `<p>${esc(text)}</p>` : ""}`
+      + (input !== null ? `<input type="text" id="dlgIn" autocomplete="off">` : "")
+      + (area !== null ? `<textarea id="dlgArea" readonly rows="8"></textarea>` : "")
+      + `<button class="${danger ? "danger" : "primary"}" id="dlgOk">${esc(ok)}</button>`
+      + (cancel ? `<button id="dlgCancel">${esc(cancel)}</button>` : "");
+    if (input !== null) $("dlgIn").value = input;
+    if (area !== null) $("dlgArea").value = area;
+    d.classList.remove("hidden");
+    const done = (v) => { d.classList.add("hidden"); res(v); };
+    $("dlgOk").onclick = () => done(input !== null ? $("dlgIn").value : true);
+    if (cancel) $("dlgCancel").onclick = () => done(null);
+    d.onclick = (e) => { if (e.target === d) done(null); };
+    if (input !== null) { const i = $("dlgIn"); i.focus(); i.select(); i.onkeydown = (e) => { if (e.key === "Enter") $("dlgOk").click(); }; }
+  });
+}
+const sure = (title, text, ok = "Yes", danger = false) => ask({ title, text, ok, danger }).then(Boolean);
+let toastTimer = null;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add("hidden"), 2200); }
+// Copy text; if the browser refuses, show it in a box to copy by hand.
+async function copyText(text, label = "Copied.") {
+  try { await navigator.clipboard.writeText(text); toast(label); }
+  catch (e) { await ask({ title: "Copy this", text: "Press and hold in the box, then Select All and Copy.", area: text, ok: "Done", cancel: null }); }
+}
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+const lsDel = (k) => { try { localStorage.removeItem(k); } catch (e) {} };
 
 // ---------- state ----------
 function freshState() {
@@ -251,7 +289,7 @@ let tab = "court";
 
 function load() {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = lsGet(KEY);
     if (raw) {
       return normalize(JSON.parse(raw));
     }
@@ -265,10 +303,11 @@ function normalize(s) {
   s.players = s.players || []; s.log = s.log || []; s.seq = s.seq || 1; s.rev = s.rev || 0;
   return s;
 }
-function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { console.warn(e); } }
+function saveLocal() { lsSet(KEY, JSON.stringify(S)); }
 // Every change: save on this phone, then send to the shared copy (if sharing is on).
 function save() {
   S.rev = (S.rev || 0) + 1; S.updatedAt = Date.now();
+  if (S.log.length > 400) S.log = S.log.slice(-400); // keep the saved copy small
   saveLocal();
   if (SYNC) SYNC.push(S);
 }
@@ -382,8 +421,8 @@ function toggleClock() {
   }
   save(); render();
 }
-function endGame() {
-  if (!confirm(`End game ${S.clock.game} and start game ${S.clock.game + 1}? Today's playing time is kept.`)) return;
+async function endGame() {
+  if (!(await sure(`End game ${S.clock.game}?`, `Starts game ${S.clock.game + 1}. Today's playing time is kept.`, "End game"))) return;
   snapshot();
   const now = Date.now(), c = S.clock;
   settle(now);
@@ -391,8 +430,8 @@ function endGame() {
   c.running = false; c.gameMs = 0; c.game += 1; c.startedAt = null; c.lastSubGameMs = 0; c.snoozeGameMs = null;
   releaseWake(); save(); render();
 }
-function newDay() {
-  if (!confirm("Clear all of today's times, counts and log? Player names are kept.")) return;
+async function newDay() {
+  if (!(await sure("Clear today's times?", "Clears all times, counts and the log. Player names are kept.", "Clear", true))) return;
   snapshot();
   const keep = S.players.map((p) => newPlayer(p.name, p.id));
   const st = S.settings, seq = S.seq, rev = S.rev;
@@ -449,7 +488,7 @@ function openMenu(p) {
   $("sheet").classList.remove("hidden");
 }
 function closeMenu() { $("sheet").classList.add("hidden"); }
-function renamePlayer(p) { const n = prompt("Name", p.name); if (n && n.trim()) { snapshot(); p.name = n.trim(); save(); render(); } }
+async function renamePlayer(p) { const n = await ask({ title: "Change name", input: p.name, ok: "Save" }); if (n && n.trim()) { snapshot(); p.name = n.trim(); save(); render(); } }
 function setPresent(p, here) {
   snapshot();
   const now = Date.now(); settle(now);
@@ -471,9 +510,10 @@ function tapCard(id) {
   }
   if (p.status === "bench" && court().length < S.settings.courtSize && !sel) return doSubs([{ out: null, in: p }]);
   if (p.status === "court" && !sel && bench().length === 0) {
-    if (confirm(`Take ${p.name} off the court?`)) {
+    sure(`Take ${p.name} off the court?`, "Nobody is waiting to replace them.", "Take off").then((ok) => {
+      if (!ok) return;
       snapshot(); const now = Date.now(); settle(now); takeOut(p, now); addLog(`${p.name} out`); save(); render();
-    }
+    });
     return;
   }
   selected = id; render();
@@ -653,13 +693,14 @@ $("newDayBtn").onclick = newDay;
 $("shareBtn").onclick = async () => {
   const text = summaryText();
   try { if (navigator.share) return await navigator.share({ title: "Court Rotation", text }); } catch (e) { return; }
-  try { await navigator.clipboard.writeText(text); alert("Summary copied."); } catch (e) { prompt("Copy this:", text); }
+  copyText(text, "Summary copied.");
 };
 $("csvBtn").onclick = () => {
   const now = Date.now();
   const lines = [["Player", "Played (min)", "Waited (min)", "Times in", "Times out", "Status"].join(",")];
   for (const p of S.players) if (p.status !== "away" || p.playMs || p.benchMs)
     lines.push([`"${p.name.replace(/"/g, '""')}"`, (live(p, "playMs", now) / 60000).toFixed(1), (live(p, "benchMs", now) / 60000).toFixed(1), p.ins || 0, p.outs || 0, p.status].join(","));
+  if (IN_CLAUDE) return copyText(lines.join("\n"), "CSV copied — paste it into a spreadsheet.");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
   a.download = `court-rotation-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
@@ -690,18 +731,18 @@ document.body.addEventListener("click", (e) => {
   const ren = t.closest("[data-rename]");
   if (ren) return renamePlayer(byId(ren.dataset.rename));
   const del = t.closest("[data-del]");
-  if (del) { const p = byId(del.dataset.del); if (confirm(`Remove ${p.name} from the list?`)) { snapshot(); settle(); S.players = S.players.filter((x) => x !== p); save(); render(); } return; }
+  if (del) { const p = byId(del.dataset.del); sure(`Remove ${p.name}?`, "Takes them off the player list. To keep their time today, use Injured, Sitting out or Not here instead.", "Remove", true).then((ok) => { if (ok) { snapshot(); settle(); S.players = S.players.filter((x) => x !== p); save(); render(); } }); return; }
   const act = t.closest("[data-act]");
   if (act) {
     const a = act.dataset.act;
     if (a === "startShare") return startSharing();
     if (a === "leaveTeam") return leaveTeam();
-    if (a === "enterCode") { const c = (prompt("Team code") || "").trim().toLowerCase(); if (validCode(c)) { if (confirm("Join this team? This phone's own player list will be replaced by the shared one.")) joinTeam(c); } else if (c) alert("That code doesn't look right."); return; }
-    if (a === "copyLink") { navigator.clipboard.writeText(shareUrl()).then(() => alert("Link copied."), () => prompt("Copy this link:", shareUrl())); return; }
-    if (a === "shareLink") { if (navigator.share) navigator.share({ title: "Court Rotation", text: "Tap to open our court:", url: shareUrl() }).catch(() => {}); else prompt("Copy this link:", shareUrl()); return; }
+    if (a === "enterCode") { ask({ title: "Team code", text: "This phone's own player list will be replaced by the shared one.", input: "", ok: "Join" }).then((c) => { c = (c || "").trim().toLowerCase(); if (validCode(c)) joinTeam(c); else if (c) toast("That code doesn't look right."); }); return; }
+    if (a === "copyLink") { copyText(shareUrl(), "Link copied."); return; }
+    if (a === "shareLink") { if (navigator.share) navigator.share({ title: "Court Rotation", text: "Tap to open our court:", url: shareUrl() }).catch(() => {}); else copyText(shareUrl(), "Link copied."); return; }
     if (a === "dismissSub") { S.clock.snoozeGameMs = liveGame() - S.settings.subEveryMin * 60000 + 60000; save(); render(); }
     if (a === "allHere") { snapshot(); settle(); for (const p of S.players) if (p.status === "away") { p.status = "bench"; p.waitMs = 0; addLog(`${p.name} arrived`); } save(); render(); }
-    if (a === "noneHere") { if (court().length && !confirm("This takes everyone off the court too. Continue?")) return; snapshot(); settle(); for (const p of S.players) p.status = "away"; addLog("Everyone marked not here"); save(); render(); }
+    if (a === "noneHere") { (court().length ? sure("Mark nobody here?", "This takes everyone off the court too.", "Continue") : Promise.resolve(true)).then((ok) => { if (!ok) return; snapshot(); settle(); for (const p of S.players) p.status = "away"; addLog("Everyone marked not here"); save(); render(); }); }
   }
 });
 document.body.addEventListener("change", (e) => {
@@ -728,8 +769,8 @@ if (S.clock.running) grabWake();
 const TEAM_KEY = "courtRotation.team", DEV_KEY = "courtRotation.device";
 const rand = (n) => { const a = "abcdefghjkmnpqrstuvwxyz23456789", b = crypto.getRandomValues(new Uint8Array(n)); return Array.from(b, (x) => a[x % a.length]).join(""); };
 const validCode = (c) => /^[a-z0-9]{10,32}$/.test(c || "");
-const deviceId = localStorage.getItem(DEV_KEY) || (() => { const d = rand(12); localStorage.setItem(DEV_KEY, d); return d; })();
-let team = localStorage.getItem(TEAM_KEY);
+const deviceId = lsGet(DEV_KEY) || (() => { const d = rand(12); lsSet(DEV_KEY, d); return d; })();
+let team = lsGet(TEAM_KEY);
 let syncState = "local", syncError = "";
 const sharingAvailable = () => !!window.COURT_FIREBASE;
 function shareUrl(code = team) {
@@ -756,6 +797,11 @@ function setSyncStatus(kind, err) {
 }
 function renderSyncBadge() {
   const b = $("syncBadge");
+  if (IN_CLAUDE) {
+    b.textContent = { synced: "✓ Saved in Claude", saving: "Saving…", connecting: "Loading saved data…",
+      offline: "Can't reach saved data yet", error: "⚠ Not saving — changes stay until you close" }[syncState] || "";
+    return;
+  }
   if (!team) { b.textContent = ""; return; }
   const kind = !navigator.onLine && syncState !== "error" ? "offline" : syncState;
   b.textContent = { synced: "☁ Shared · up to date", saving: "☁ Sending…", offline: "☁ Offline · saved on phone, will send later",
@@ -763,6 +809,48 @@ function renderSyncBadge() {
 }
 window.addEventListener("online", () => { renderSyncBadge(); if (tab === "settings") renderShare(); });
 window.addEventListener("offline", () => { renderSyncBadge(); if (tab === "settings") renderShare(); });
+function applyRemote(remote) {
+  S = normalize(remote); saveLocal();
+  if (selected && !byId(selected)) selected = null;
+  if (S.clock.running) grabWake(); else releaseWake();
+  render();
+}
+
+// ---------- saving inside Claude ----------
+// Opened as a Claude artifact: keep everything in the artifact's own database,
+// so it's all there next time, on any device signed in to Claude.
+const IN_CLAUDE = typeof (window.claude && window.claude.use) === "function";
+async function startClaudeStore() {
+  setSyncStatus("connecting");
+  let db = null;
+  try { db = await window.claude.use("db"); } catch (e) {}
+  if (!db) { setSyncStatus("error", "storage not available"); return; }
+  const ref = db.doc("court/state");
+  let ready = false, writing = false, queued = null;
+  async function flush() {
+    if (writing || !queued || !ready) return;
+    writing = true; const q = queued; queued = null;
+    setSyncStatus("saving");
+    try { await ref.set({ state: q.body, rev: q.rev, by: deviceId }); setSyncStatus("synced"); }
+    catch (e) { setSyncStatus("error", e && (e.code || e.message)); }
+    writing = false; if (queued) flush();
+  }
+  const timer = setTimeout(() => { if (!ready) setSyncStatus("offline"); }, 10000);
+  const unsub = ref.onSnapshot((snap) => {
+    const m = snap.metadata;
+    if (m.hasPendingWrites) return;
+    if (snap.exists) {
+      const d = snap.data();
+      if (!(d.by === deviceId && d.rev === S.rev)) {
+        if (!ready) queued = null; // what's stored wins over taps made while it was loading
+        try { applyRemote(JSON.parse(d.state)); } catch (e) {}
+      }
+    }
+    if (!m.fromCache && !ready) { ready = true; clearTimeout(timer); setSyncStatus("synced"); flush(); }
+  }, (e) => { clearTimeout(timer); setSyncStatus("error", e && (e.code || e.message)); });
+  SYNC = { push(state) { queued = { body: JSON.stringify(state), rev: state.rev }; flush(); }, stop() { unsub(); } };
+}
+
 async function startSync() {
   if (!team || !sharingAvailable() || SYNC) return;
   stampUrl();
@@ -772,19 +860,14 @@ async function startSync() {
     SYNC = mod.start(window.COURT_FIREBASE, team, {
       deviceId,
       get: () => S,
-      apply: (remote) => {
-        S = normalize(remote); saveLocal();
-        if (selected && !byId(selected)) selected = null;
-        if (S.clock.running) grabWake(); else releaseWake();
-        render();
-      },
+      apply: applyRemote,
       status: setSyncStatus,
     });
   } catch (e) { setSyncStatus("error", e); }
 }
 function stopSync() { try { SYNC && SYNC.stop(); } catch (e) {} SYNC = null; }
 function joinTeam(code) {
-  team = code; localStorage.setItem(TEAM_KEY, code);
+  team = code; lsSet(TEAM_KEY, code);
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
   undoStack = [];
   startSync(); render();
@@ -794,9 +877,9 @@ function startSharing() {
   joinTeam(rand(12));
   tab = "settings"; render();
 }
-function leaveTeam() {
-  if (!confirm("Stop sharing on this phone? This phone keeps a copy of everything, but won't get or send changes any more.")) return;
-  stopSync(); team = null; localStorage.removeItem(TEAM_KEY);
+async function leaveTeam() {
+  if (!(await sure("Stop sharing on this phone?", "This phone keeps a copy of everything, but won't get or send changes any more.", "Stop sharing", true))) return;
+  stopSync(); team = null; lsDel(TEAM_KEY);
   try { history.replaceState(null, "", location.pathname); } catch (e) {}
   syncState = "local"; renderSyncBadge(); render();
 }
@@ -812,6 +895,10 @@ function showJoin(code) {
 }
 function renderShare() {
   const box = $("shareBox");
+  if (IN_CLAUDE) {
+    box.innerHTML = `<p class="hint" style="margin:0">You're running the app inside Claude. Everything is saved here and comes back whenever you open it, on any device signed in to Claude. To share it with people who don't use Claude, use the web version of the app (see the README).</p>`;
+    return;
+  }
   if (!sharingAvailable()) {
     box.innerHTML = `<p class="hint" style="margin:0">Sharing isn't switched on for this copy of the app yet. It needs a free online database (one-time setup, see the README). Until then everything is saved on this phone only.</p>`;
     return;
@@ -849,7 +936,8 @@ try { navigator.storage && navigator.storage.persist && navigator.storage.persis
 // Opened from a shared link?
 {
   const urlTeam = (new URLSearchParams(location.search).get("team") || "").toLowerCase();
-  if (validCode(urlTeam) && urlTeam !== team) {
+  if (IN_CLAUDE) { $("csvBtn").textContent = "Copy CSV"; startClaudeStore(); }
+  else if (validCode(urlTeam) && urlTeam !== team) {
     if (sharingAvailable()) showJoin(urlTeam);
   } else if (team) startSync();
   render();
