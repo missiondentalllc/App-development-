@@ -549,10 +549,20 @@ function fairShare(now = Date.now(), g = null) {
   return total / ps.length;
 }
 
+// Stable pseudo-random number in [0,1) from a string (same input → same number).
+function tieRand(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
 function suggest(now = Date.now(), g = null) {
   const st = S.settings, out = [];
-  const waiting = bench(g).filter((p) => !fouledOut(p)).sort((a, b) =>
-    live(a, "playMs", now) - live(b, "playMs", now) || live(b, "waitMs", now) - live(a, "waitMs", now));
+  // Least time played goes in first. Ties (e.g. everyone at 0:00 at tip-off) are broken at random;
+  // the draw stays the same until the next sub so the suggestion doesn't jump around.
+  const sec = (p) => Math.floor(live(p, "playMs", now) / 1000);
+  const draw = (p) => tieRand(p.id + ":" + (S.tieSeed || (S.tieSeed = Math.random().toString(36).slice(2))) + ":" + S.clock.game + ":" + S.subs.length);
+  const waiting = bench(g).filter((p) => !fouledOut(p)).sort((a, b) => sec(a) - sec(b) || draw(a) - draw(b));
   const onCourt = court(g);
   const open = Math.max(0, st.courtSize - onCourt.length);
   // 1) fill open spots with whoever has played least
@@ -573,14 +583,11 @@ function suggest(now = Date.now(), g = null) {
   const res = fills.concat(swaps);
   // Always offer a next sub: the most-played player on court for the least-played player waiting.
   if (!res.length && rest.length && onCourt.length) {
-    // Near-ties (within GAP) go to whoever has been in the longest / waiting the longest, so nobody flips right back.
+    // Coming out: most time played; near-ties (within GAP) go to whoever has been in the longest this stretch.
     const maxP = Math.max(...onCourt.map((p) => live(p, "playMs", now)));
     const top = onCourt.filter((p) => fouledOut(p) || maxP - live(p, "playMs", now) <= GAP)
       .sort((a, b) => (fouledOut(b) - fouledOut(a)) || live(b, "stintMs", now) - live(a, "stintMs", now))[0];
-    const minP = live(rest[0], "playMs", now);
-    const nxt = rest.filter((p) => live(p, "playMs", now) - minP <= GAP)
-      .sort((a, b) => live(b, "waitMs", now) - live(a, "waitMs", now))[0];
-    res.push({ out: top, in: nxt, next: true });
+    res.push({ out: top, in: rest[0], next: true }); // least time played goes in
   }
   return res;
 }
