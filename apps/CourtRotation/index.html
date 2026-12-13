@@ -448,7 +448,7 @@ function freshState() {
     clock: { running: false, last: null, gameMs: 0, game: 1, startedAt: null, lastSubGameMs: 0, snoozeGameMs: null },
     log: [],
     subs: [], openSpots: [], scores: [],
-    seq: 1,
+    seq: 1, rosterFilled: 1,
   };
 }
 let SYNC = null; // shared-storage connection, when sharing is on
@@ -479,7 +479,30 @@ function normalize(s) {
   s.clock = Object.assign(f.clock, s.clock || {});
   s.players = s.players || []; s.log = s.log || []; s.seq = s.seq || 1; s.rev = s.rev || 0;
   s.subs = s.subs || []; s.openSpots = s.openSpots || []; s.scores = s.scores || [];
+  if (!s.rosterFilled) fillRoster(s);
   return s;
+}
+// Once per saved copy: fill in any missing jersey numbers and teams from the starting roster,
+// add starting players who are missing, and drop players who left the team. Nothing already set is changed.
+function fillRoster(s) {
+  for (const [name, team, num] of DEFAULT_ROSTER) {
+    const names = [name.toLowerCase(), ...(ROSTER_ALIASES[name.toLowerCase()] || [])];
+    let p = s.players.find((x) => names.includes(String(x.name || "").trim().toLowerCase()));
+    if (!p) {
+      p = { id: "p" + s.seq++, name, status: "bench", playMs: 0, benchMs: 0, stintMs: 0, waitMs: 0, ins: 0, outs: 0 };
+      while (s.players.some((x) => x.id === p.id)) p.id = "p" + s.seq++;
+      s.players.push(p);
+    }
+    if (ROSTER_ALIASES[name.toLowerCase()]) p.name = name;
+    if (num && (p.num === undefined || p.num === null || p.num === "")) p.num = num;
+    if (team && !p.team) p.team = team;
+  }
+  s.players = s.players.filter((p) => !(ROSTER_REMOVED.includes(String(p.name || "").trim().toLowerCase())
+    && !p.playMs && !p.benchMs && !(s.scores || []).some((e) => e.pid === p.id)));
+  for (const p of s.players) if (ROSTER_REMOVED.includes(String(p.name || "").trim().toLowerCase()) && p.status !== "away") {
+    if (p.status === "court") p.outs = (p.outs || 0) + 1; p.status = "away";
+  }
+  s.rosterFilled = 1;
 }
 function saveLocal() { lsSet(KEY, JSON.stringify(S)); }
 // Every change: save on this phone, then send to the shared copy (if sharing is on).
